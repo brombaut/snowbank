@@ -8,8 +8,8 @@ after.
 
 This is a **feature roadmap**: what the user can do and how they do it,
 staged as **Alpha → Beta → 1.0 → 1.1**. Architecture and storage format
-are in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md); the tech stack is
-decided against both.
+are in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), with the tech
+stack.
 
 ## Thesis
 

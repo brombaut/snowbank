@@ -1,8 +1,8 @@
 # Architecture
 
 How Snowbank is built, decided against the workflows in
-[`ROADMAP.md`](../ROADMAP.md). Tech stack is chosen separately, against
-this document. Scope here is **Alpha** unless a section says otherwise;
+[`ROADMAP.md`](../ROADMAP.md). The tech stack, chosen against these decisions, is at the
+end. Scope here is **Alpha** unless a section says otherwise;
 later stages are noted so Alpha doesn't block them, not so Alpha builds
 them.
 
@@ -154,6 +154,50 @@ migration on a temporary data folder).
 No per-function unit tests by default. Add a narrower test only where a
 scenario can't pin down a failure, and keep the suite fast. UI is checked
 by hand in Alpha.
+
+## Tech stack
+
+Chosen for agents and the compiler: the code is written and maintained by
+agents, so strong types and compiler-caught domain mistakes outweigh
+compile speed or human familiarity.
+
+### Backend: Rust
+
+A single static binary with SQLite and the built UI inside it. Rust's
+enums with exhaustive matching turn a forgotten case (an account type, a
+room pool, a provenance kind) into a compile error rather than a wrong
+figure.
+
+| Need | Choice |
+|---|---|
+| HTTP | `axum` + `tokio` |
+| SQLite | `rusqlite`, `bundled` feature (SQLite compiled in) |
+| Migrations | Numbered `.sql` files tracked with SQLite's `user_version`; no migration library |
+| Money | Our own `i64` cents type, not interchangeable with plain integers |
+| Rates | `rust_decimal` |
+| Dates | `chrono` (`NaiveDate`; no time zones) |
+| JSON | `serde` |
+| API description | `utoipa`: the OpenAPI description for agents, and the source of the UI's TypeScript types |
+| UI in the binary | `rust-embed` |
+| Tests | `cargo test`, calling the router in-process against a temporary data folder |
+
+**Crates:** `engine`, `storage`, `server`. `engine` depends on neither
+SQLite nor HTTP, so the compiler keeps it pure.
+
+### Frontend: Svelte 5
+
+A single-page app built with Vite, without SvelteKit (the Rust server
+already does routing and serving). TypeScript types for API calls are
+generated from the OpenAPI description, so the UI can't drift from the
+API. Node is needed only to build; the shipped binary is self-contained.
+
+Models have seen far more Svelte 4 than Svelte 5, so:
+- `svelte-check` runs in the build, and outdated syntax fails it.
+- Agents use Svelte's documentation for language models
+  (`svelte.dev/docs/ai`).
+
+Styling is `docs/design/bundle.css`, with its CSS variables generated
+from `docs/design/tokens.json`.
 
 ## Not in Alpha
 
