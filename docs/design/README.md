@@ -1,0 +1,91 @@
+# Snowbank
+
+*Working papers for your net worth: recorded in ink, projected in pencil.*
+
+This is the visual language for the **Alpha** of Snowbank, a Canadian personal-finance planner (see `../../ROADMAP.md`): net worth from balance check-ins, savings pace, and TFSA / RRSP / FHSA contribution room. The app should feel like a well-kept set of an accountant's working papers: ruled, exact, quiet, and easy to audit. It is not a dashboard and not a fintech app. Nothing glows, nothing celebrates.
+
+All figures in the mocks are synthetic.
+
+## Principles
+
+1. **The sheet is the interface.** Data lives in ruled tables (hairlines, a labelled header row, subtotals and double-ruled totals) so it reads like a well-kept ledger. No column letters or row numbers: nothing in the app refers to a cell, so they would only be decoration. Charts back the sheet up; they never replace it.
+2. **Ink vs. pencil.** A figure the user recorded or confirmed is set in `ink`. A figure the app projected or estimated is set in `pencil`, in italics. Projected columns sit on `pencil-tint`. This is the most important rule in the system: the user must always see which numbers are facts and which are forecasts.
+3. **Show your working.** Every total can be traced: statements read top to bottom (room on 1 Jan − contributions = available), with a single rule above a subtotal and a double rule under a total, as on paper. Sources and as-of dates are always shown.
+4. **One brand colour, used sparingly.** `ice`, a deep teal, is the brand colour in the interface. Its lighter steps `ice-mid` and `ice-pale` appear only in the logo and as chart series. Red ink (`debit`) is for liabilities and negatives, never decoration.
+5. **Calm by default.** Flags are margin notes, not pop-ups. No confetti, no streaks, no gradients, no dark theme.
+
+## Content fundamentals
+
+- **Voice:** a competent bookkeeper speaking to a client. Plain, specific, never chirpy. Say what happened and what it means: "TFSA · old bank went from 8,120.00 to 0.00. You marked it as a direct transfer, so no room is used."
+- **Use CRA's words** for registered-account terms: *contribution room*, *deduction limit*, *unused contributions*, *direct transfer*, *Notice of Assessment (NOA)*. Spell an acronym out the first time on a screen.
+- **Always give a date.** "As of 1 Dec 2026", "Room on 1 Jan 2027". A figure without a date is not trustworthy.
+- **Cite defaults.** An assumption shows its source as a numbered footnote (`.cfp-ref`): "Projection Assumption Guidelines (FP Canada · IQPF), 2026".
+- **Sentence case** for titles and buttons. Column headers and field labels are UPPERCASE `label` style.
+- No exclamation marks, no emoji, no "Great job!".
+
+## Numbers
+
+| Rule | Example |
+| --- | --- |
+| Amounts in tables: mono (`figure`), tabular, right-aligned, two decimals, no `$` | `96,410.88` |
+| Headline figure: whole dollars with `$` (`figure-xl`) | `$414,461` |
+| Negatives and liabilities: parentheses **and** `debit` | `(262,410.33)` |
+| Positive change: leading `+` and `ice` | `+7,601.85` |
+| Projected: `pencil` + italic; unpublished estimate adds a dotted underline | *`14,380.00`* |
+| Nothing recorded: an em dash in `ink-3` | `—` |
+| Dates in inputs: ISO; in text: `1 Dec 2026` | `2026-12-01` |
+
+French (1.0) formats as `1 234,56 $`; keep columns wide enough for it.
+
+## Visual foundations
+
+- **Colour:** paper (`paper`) behind, sheets (`sheet`) on top, hairlines (`rule`) between cells, `band` for totals rows and the sidebar. Text in `ink` / `ink-2` / `ink-3`. One theme only: *Working paper*.
+- **Type:** three families, each with a job. **Source Serif 4** for screen and section titles (a document, not an app). **Public Sans** for interface text (sober, public-service plain). **IBM Plex Mono** for every amount (columns line up to the cent). All load from Google Fonts.
+- **Grid:** rows are 36px (`space-2` padding). Cells pad `space-3` horizontally. Panels pad `space-4`, sit `space-6` apart; page margin `space-8`.
+- **Shape:** square cells (`radius-0`), 2px on controls (`radius-1`), 4px on panels (`radius-2`) and nothing rounder.
+- **Depth:** one shadow, `shadow-sheet`: a sheet resting on the desk. Otherwise borders.
+- **States in the sheet:** selected row `ice-tint`; the cell being edited gets a 2px `ice` outline; a flagged row `caution-tint`; an error row `debit-tint`; a projected column `pencil-tint`.
+- **Charts:** flat fills from the palette, 1px `rule` gridlines, mono 11px axis labels, a legend in words. Recorded series are solid `ink` or `ice` (then `ice-mid`, `ice-pale` for further series); projected series are dashed `pencil` with a word label, no tinted field.
+
+## Logo
+
+The mark is three layers of drifted snow rising left to right, on an ink ground line. It reads two ways at once: a snowbank building up over a winter, and a stacked area chart of balances growing. The layers run `ice-pale` (top), `ice-mid`, `ice` (base), separated by thin gaps in the background colour.
+
+- **Lockup:** the mark at 24px beside "Snowbank" in Source Serif 4, 600, 19px, `ink`. The sidebar uses `.cfp-mark` with the inline `.cfp-logo` SVG.
+- **App icon:** the layers in pale tints on an `ice-deep` tile, with no ground line. Files: `logos/snowbank-mark.svg`, `logos/snowbank-app-icon.svg`.
+- **Smallest size:** 16px. Below that, use the name alone.
+- **Keep the curves.** Soft drift edges, not straight chart segments; the steeper climb is part of the mark.
+- **No maple leaf in red, and no navy with red.** Canada's parties own those combinations (a red leaf in a blue C is the Conservative mark; red and orange leaves belong to the Liberals and the NDP). Snowbank should never look partisan. If a Canadian touch is wanted, a white leaf set into the base layer is the only approved form.
+- Never recolour the layers out of order, add a gradient, or put the mark on a busy photo.
+
+## Iconography
+
+Almost none. The system uses accounting marks instead of an icon set:
+
+- **Tick** (✓ drawn as a 1.6px `ice` stroke): the auditor's tick, meaning confirmed against a source (CRA, NOA, a statement).
+- **Triangle** in `caution`: needs a look before saving.
+- **Circle-bang** in `debit`: over a limit or invalid.
+- **Arrows** (→ ←) in text for direct transfers.
+
+Draw marks inline as SVG at 12–16px; never pair an icon with every nav item.
+
+## Layout
+
+App shell: a 208px `band` sidebar headed by the logo lockup, then plain text sections (no numbers or icons; the active one on `ice-tint`), then a main column. Each screen opens with a page head: an uppercase `label` only when it adds something (a step, a source), a serif `display` title, a `caption` with the as-of date, and at most one primary button on the right. Under it, a summary strip (cells sharing hairlines), then panels.
+
+## Screens in this system (Alpha)
+
+| Card | Covers (roadmap) |
+| --- | --- |
+| FirstRun | First-run setup: data folder, first account, optional checklist |
+| NetWorth | Total, assets vs. liabilities, change since check-in, contributions vs. growth, per-account sheet |
+| CheckIn | Balance check-in with money in / out and direct transfers; withdraw-and-redeposit flag |
+| ContributionRoom | TFSA, RRSP (shared with group RRSP), FHSA room; confirmed vs. projected; NOA confirmation |
+| SavingsPace | Savings from balances, 12-month average, "at your current pace" in today's dollars, sourced assumptions |
+| Sheet, Figures, Controls | The primitives the screens are built from |
+
+Not yet mocked: history import preview, NOA confirmation dialog, debt payoff detail, backups / export.
+
+## Building with it
+
+The shared stylesheet is `bundle.css` (classes prefixed `cfp-`, kept from the working name; every value a token). Wrap a screen in `.cfp`; tables are `.cfp-sheet`; amounts get `.cfp-num` plus `.is-neg`, `.is-pos` or `.is-pencil`. There is no JavaScript bundle yet: the previews are static HTML mocks.

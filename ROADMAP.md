@@ -1,12 +1,15 @@
 # ROADMAP
 
+Product name: **Snowbank** (visual language in `docs/design/`).
+
 Scope: a Canadian personal finance and retirement planning tool for one
 person, launching for Québec residents and expanding to other provinces
 after.
 
 This is a **feature roadmap**: what the user can do and how they do it,
-staged as **Alpha → Beta → 1.0 → 1.1**. Tech stack, storage format, and
-architecture are decided later, against these workflows.
+staged as **Alpha → Beta → 1.0 → 1.1**. Architecture and storage format
+are in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md); the tech stack is
+decided against both.
 
 ## Thesis
 
@@ -26,8 +29,9 @@ from the first release.
 
 ## Product principles
 
-- **Your data never leaves your machine.** No cloud account, no server, no
-  telemetry. The app works fully offline.
+- **Your data never leaves your machine.** No cloud account, no hosted
+  service, no telemetry. The app runs as your own server on your machine
+  and works without an internet connection.
 - **Open data, no lock-in.** Data is stored in a documented, versioned,
   readable format that scripts and the user's own AI agents can use
   directly, and everything can be exported at any time.
@@ -170,8 +174,8 @@ each spring.
 | Question | Answer |
 |---|---|
 | Does the user create an account? | No. There is no sign-up and no remote identity. The user picks (or accepts the default) **data folder** on first launch. |
-| Where is data stored? | Only on the user's machine, in that data folder, which they can see and move. Putting the folder somewhere synced (e.g. to use two computers) is the user's choice; the app doesn't prevent it. |
-| What if it's open in two places? | On one computer, the app refuses to open a folder that's already open. A lock can't reach across computers, so if a sync tool leaves conflicting copies (the folder changed on two computers before syncing), the app detects them on open, stops writing, and asks the user which version to keep; the other is kept as a backup. Nothing is merged silently. |
+| Where is data stored? | Only on the user's machine, in that data folder, which they can see and move. Other computers reach it through the app's server, not a synced copy: the data folder must not be in a synced folder (the app warns if it is), but the backups folder can be, for an off-machine copy. |
+| What if it's open in two places? | The app refuses to open a folder that's already open. Every screen and agent goes through the one server that owns the folder, so there are no copies to merge. |
 | What format is it in? | Open and documented, so the user, their scripts, or an AI agent they run locally can read it directly without going through the app. |
 | What if the format changes? | The format is versioned and treated as a public contract: every change is documented, and an app update that changes it takes a backup first, then migrates the folder automatically. |
 | Does anything leave the machine? | No, by default. No analytics, crash reporting, or background network calls. Any future network feature (e.g. checking for app updates) is opt-in and never sends financial data. |
@@ -204,7 +208,6 @@ before budgeting (1.1) because planning is the thesis.
 
 ## Open decisions
 
-- **Product name.** Not yet decided.
 - **Projection unit: person or household.** 1.0 plans for one person. If
   modelling two people together (Later) is likely, building the
   projection around a household from the start (of one, in 1.0) avoids
@@ -661,8 +664,9 @@ to assign every dollar (that mode is Later).
 
 ## Later — only if a real need appears
 
-- **Quick expense entry from a phone.** Requires deciding how entries
-  reach the data folder without a server.
+- **Quick expense entry from a phone.** Reaches your own server over the
+  local network or Tailscale (see `docs/ARCHITECTURE.md`); phone screens
+  come after 1.0.
 - **Modelling two people together**: household totals, both people's tax,
   room, and benefits, and the features that need them: pension income
   splitting, spousal RRSP strategy, survivor benefits. Ownership shares
@@ -692,11 +696,12 @@ to assign every dollar (that mode is Later).
 
 Revisit only deliberately:
 
-- Cloud sync, a hosted version, user accounts and sign-in, live
-  bank/brokerage connections — they break the privacy model.
-- A built-in AI chat assistant, a public API, or third-party automation
-  integrations — instead the data is open, so users bring their own agent
-  or script.
+- Cloud sync, a hosted version, online user accounts, live
+  bank/brokerage connections — they break the privacy model. (A local
+  passphrase for local-network access is not an account.)
+- A built-in AI chat assistant or third-party automation integrations —
+  instead the data and the app's local API are open, so users bring their
+  own agent or script.
 - Shared budgets across separate users — modelling two people together
   (Later) covers one household in one data folder.
 - Cross-border / expat tax, self-employment and business income,
