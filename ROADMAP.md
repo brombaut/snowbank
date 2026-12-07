@@ -1,0 +1,705 @@
+# ROADMAP
+
+Scope: a Canadian personal finance and retirement planning tool for one
+person, launching for Québec residents and expanding to other provinces
+after.
+
+This is a **feature roadmap**: what the user can do and how they do it,
+staged as **Alpha → Beta → 1.0 → 1.1**. Tech stack, storage format, and
+architecture are decided later, against these workflows.
+
+## Thesis
+
+Most retirement planners start from *guessed* inputs (spending, savings
+rate, returns). This tool starts from *recorded* actuals — what was earned,
+spent, contributed, and what balances did — and projects forward from
+there. Daily tracking and long-range planning share one set of data; that
+link is the point, not either half alone.
+
+The link runs both ways: recorded actuals set the plan's inputs, and the
+plan sets a target back in daily use — the monthly savings it needs, shown
+next to what the user actually saves.
+
+Recorded actuals start with balance check-ins, not transactions: savings
+is what net worth gained beyond market growth, so the thesis is tested
+from the first release.
+
+## Product principles
+
+- **Your data never leaves your machine.** No cloud account, no server, no
+  telemetry. The app works fully offline.
+- **Open data, no lock-in.** Data is stored in a documented, versioned,
+  readable format that scripts and the user's own AI agents can use
+  directly, and everything can be exported at any time.
+- **Correct before broad.** A wrong tax or contribution-room number is
+  worse than a missing feature. Correctness comes from rules built from
+  official figures and tested against independent references (hand-filled
+  official forms, certified tax software), not from caveats in the
+  interface.
+- **Sourced defaults.** Where the user's own data can't supply an
+  assumption (returns, inflation, indexation), the default comes from a
+  published source — never from a guess, or from the user's own few years
+  of returns.
+- **Useful on day one.** The app gives value from a single balance entry;
+  every further setup step is optional and adds capability.
+
+---
+
+## Core concepts
+
+These shape every workflow, so they're fixed up front.
+
+**Accounts come in two tracking levels**, chosen per account and
+changeable later:
+
+| Level | What the user records | What it enables |
+|---|---|---|
+| **Balance-only** | A balance at each check-in, plus money put in / taken out since the last check-in (for investment and registered accounts) | Net worth, savings pace, contribution room, contributions vs. market growth |
+| **Transaction-tracked** | Every transaction (entered, scheduled, or imported), plus the bank's balance at each check-in | Everything above, plus spending, cash flow, budgeting, reconciliation |
+
+A user can run entirely on balance-only accounts (Alpha) and switch their
+chequing and credit cards to transaction-tracked when spending features
+arrive (Beta). On a switch, earlier history stays as balance snapshots
+and spending is counted only from the switch date.
+
+**Savings is measured from balances.** Over any period, savings = change
+in net worth − market growth − property revaluation: money put into
+investments, cash that built up, and debt principal paid down. This works
+with balance-only accounts, so savings pace and planning never depend on
+tracking transactions. With income recorded, spending follows as
+income − savings, where income counts take-home pay, irregular income,
+and everything deposited into accounts straight from the paycheque (the
+user's and the employer's contributions).
+
+**Contributions are recorded once.** A transfer from a
+transaction-tracked account into a balance-only account (chequing →
+TFSA) fills in that account's contribution at the next check-in, so the
+user never enters it twice. Money deposited straight from a paycheque —
+the user's group RRSP, DC pension, or VRSP contributions, and employer
+contributions (including to a DPSP, which only the employer can fund) —
+is a contribution too; once paycheques are set up (Beta), it's recorded
+from there instead of at check-in.
+
+**Contribution room belongs to the person, not the account.** Each
+person has one TFSA room, one RRSP deduction limit, and one FHSA
+participation room, each shared by every account that draws on it:
+
+| Room pool | Accounts that use it | Rules |
+|---|---|---|
+| TFSA | Every TFSA | Withdrawals are restored on January 1 of the next year; no over-contribution allowance |
+| RRSP | RRSP, group RRSP, and VRSP (the user's and the employer's contributions); a spousal RRSP the user contributes to | Contributions in the first 60 days of a year can be deducted for the prior year; a cumulative $2,000 over-contribution is allowed before penalty tax |
+| FHSA | Every FHSA | Room starts the year the first FHSA is opened: $8,000 a year, carry-forward capped at $8,000, $40,000 lifetime; no 60-day rule; no over-contribution allowance |
+| None (pension adjustment) | DPSP, DC pension, DB pension | Contributions use no room, but the pension adjustment they create reduces next year's RRSP room |
+| None (no contributions) | LIRA, LIF, RRIF | Receive direct transfers only |
+
+Every amount moving into a registered account is one of two things: a
+**contribution**, which uses room, or a **direct transfer** from another
+of the person's registered accounts (TFSA → TFSA or RRSP → RRSP at
+another institution, RRSP → RRIF, LIRA → LIF, FHSA → RRSP), which uses
+none. A withdrawal followed by a deposit elsewhere is a withdrawal and a
+contribution, not a transfer — the most common way to over-contribute to
+a TFSA — so the app flags it. RESPs have their own lifetime limit per
+beneficiary; RESP planning is Later.
+
+**Every transaction belongs to an account.** A quick-entered cash expense
+goes to a "Cash" account. This keeps balances, reconciliation, and
+spending consistent.
+
+**Transfers are not spending.** Moving money between the user's own
+accounts (a TFSA contribution, a credit-card payment, a loan payment's
+principal, a direct transfer between registered accounts) is a transfer:
+it never counts as spending or income. Loan interest is spending.
+
+**Balances, not holdings.** The app tracks account balances, not
+individual securities. A non-registered account can also record its book
+value at check-in (the total cost the brokerage shows), which is enough
+to estimate capital gains on withdrawals in the projection. Per-security
+holdings, asset allocation, and cost-basis (ACB) tracking are Later.
+
+**One person per data folder.** Room, tax, benefits, and the plan are for
+one person. Two things a single person still needs are built in:
+- **Ownership share** on each account: 100% by default, 50% for a typical
+  joint account. Net worth, savings, and spending count the user's share.
+- **Spouse's net income** in the profile (from 1.0), because Québec
+  reduces the age, living-alone, and retirement-income amounts on family
+  income.
+
+Modelling two people together is Later.
+
+**CAD only at launch.** Foreign-currency accounts are Later.
+
+**English and French.** The interface is built to be translated from
+Alpha on, with numbers, dates, and currency formatted per language
+(1 234,56 $ in French); French ships with 1.0. The data format is
+language-neutral.
+
+**Account types**: chequing, savings, cash, credit card, TFSA, RRSP,
+spousal RRSP, group RRSP, VRSP, DPSP, DC pension, FHSA, LIRA, LIF, RRIF,
+RESP, non-registered, defined-benefit pension, loan, mortgage, line of
+credit, property, other asset, other liability. Each type fixes its room
+pool (above), whether it accepts contributions, and how withdrawals are
+taxed. Specifics:
+- **Spousal RRSP** is recorded from the user's side: either the user's
+  own plan funded by their spouse (the user's asset; uses none of the
+  user's room), or the spouse's plan the user contributes to (uses the
+  user's room; not the user's asset, so its ownership share is 0%).
+- **Defined-benefit pension** is an expected income stream, not a
+  balance: annual amount, start age, indexation, and any bridge benefit
+  to 65.
+- **Registered accounts** record their opening date (the FHSA
+  participation period runs from the first FHSA opened).
+- **Loans and mortgages** amortize by Canadian convention: fixed-rate
+  mortgages compound semi-annually; other loans monthly unless their
+  terms say otherwise.
+
+**Rules and default assumptions ship with the app.** Limits, brackets,
+benefit amounts, and default planning assumptions for each year come with
+app updates; nothing is fetched. Default returns, inflation, and growth
+rates come from the *Projection Assumption Guidelines* published each
+year by FP Canada and the Institute of Financial Planning. If the app
+doesn't yet have a year's official figures, it uses an indexed estimate
+until an update provides them. This commits the app to a yearly release
+calendar: most figures for a new year are published between September
+and December, OAS amounts change quarterly, and the Guidelines appear
+each spring.
+
+---
+
+## Privacy and storage
+
+| Question | Answer |
+|---|---|
+| Does the user create an account? | No. There is no sign-up and no remote identity. The user picks (or accepts the default) **data folder** on first launch. |
+| Where is data stored? | Only on the user's machine, in that data folder, which they can see and move. Putting the folder somewhere synced (e.g. to use two computers) is the user's choice; the app doesn't prevent it. |
+| What if it's open in two places? | On one computer, the app refuses to open a folder that's already open. A lock can't reach across computers, so if a sync tool leaves conflicting copies (the folder changed on two computers before syncing), the app detects them on open, stops writing, and asks the user which version to keep; the other is kept as a backup. Nothing is merged silently. |
+| What format is it in? | Open and documented, so the user, their scripts, or an AI agent they run locally can read it directly without going through the app. |
+| What if the format changes? | The format is versioned and treated as a public contract: every change is documented, and an app update that changes it takes a backup first, then migrates the folder automatically. |
+| Does anything leave the machine? | No, by default. No analytics, crash reporting, or background network calls. Any future network feature (e.g. checking for app updates) is opt-in and never sends financial data. |
+| How is data backed up? | Automatically each time the app opens and before any format migration, plus on demand. Backups go to a folder the user chooses, keeping the most recent ones. Restore from any backup. |
+| Can the user leave? | Full export to CSV/JSON at any time. |
+| Multiple users? | One person per data folder; joint accounts count at the user's ownership share. A sandbox plan is just a second data folder. Modelling two people together is Later. |
+| Mistakes? | Each import is a batch that can be undone as a whole; single records can be edited or deleted; backups cover the rest. No per-record change history. |
+
+---
+
+## Release stages
+
+| | Alpha (proof of concept) | Beta | 1.0 | 1.1 |
+|---|---|---|---|---|
+| Question it answers | Is the app worth opening instead of a spreadsheet? | Can it replace day-to-day spending tracking? | Does planning from actuals deliver? | Does budgeting keep the user ahead of irregular bills? |
+| Accounts | Balance-only | + Transaction-tracked | Same | Same |
+| Data in | Check-in, history import | + Quick entry, bank file import, scheduled transactions, reconciliation | + QPP statement, income streams | Same |
+| Views | Net worth, contribution room, contributions vs. growth, savings pace | + Spending, cash flow, savings rate, monthly category targets | + Full projection, scenarios, plan savings target | + Target types, sinking funds, rollover |
+| Tax / benefits | None (room tracking only; projection is pre-tax) | Same | Federal + Québec tax, QPP, OAS, retirement withdrawals | Same |
+| Language | English | English | + French | Same |
+
+Each stage is done when its tests pass (hand-checked synthetic cases)
+and its **usage gate** is met: the stage's question answered by real
+use, not just by features shipping.
+
+The tax engine is the riskiest piece and needs no interface, so it's
+built early — test-first, as a standalone part, while Beta is underway —
+and 1.0 is scoped once its difficulty is known. Planning (1.0) ships
+before budgeting (1.1) because planning is the thesis.
+
+## Open decisions
+
+- **Product name.** Not yet decided.
+- **Projection unit: person or household.** 1.0 plans for one person. If
+  modelling two people together (Later) is likely, building the
+  projection around a household from the start (of one, in 1.0) avoids
+  rewriting it; if not, a person is simpler. Decide before 1.0
+  projection work starts.
+
+---
+
+## Alpha — net worth from check-ins (proof of concept)
+
+Proves the core loop: set up in minutes, check in a couple of times a
+month, see where you stand and where your actual savings pace leads, and
+trust the contribution room figures.
+
+### First-run setup
+
+**Required**
+1. Choose a data folder (default offered).
+2. Add at least one account: name, type, current balance (all
+   balance-only in Alpha), and the user's ownership share if it's joint.
+
+**Optional, offered next** (tracked on a visible setup checklist)
+3. Profile: province (Québec at launch), birth year.
+4. Contribution room starting point for each pool (TFSA, RRSP, FHSA),
+   copied from CRA My Account or the latest Notice of Assessment (NOA),
+   with its as-of date (CRA's TFSA figure is as of January 1), plus any
+   contributions and withdrawals made since. For the RRSP, both NOA
+   figures: the deduction limit and unused contributions.
+5. Loan details: interest rate, payment amount and frequency, and
+   compounding (defaults: semi-annual for fixed-rate mortgages, monthly
+   otherwise).
+6. Import existing net worth / contribution history (see below).
+
+### Data in
+
+- **Balance check-in**: one screen listing every account with its last
+  value pre-filled; the user changes what changed and, for investment and
+  registered accounts, enters money put in or taken out since the last
+  check-in, marking any amount moved directly from or to another
+  registered account as a direct transfer. For property, a value change
+  counts as growth unless entered as money put in (a renovation).
+  Typically a couple of times a month; any cadence works.
+- **History import**: two documented layouts, no column mapping. *Wide*:
+  one row per date and one column per account, headed by account name,
+  with optional money in/out columns per account — typical for net worth
+  history. *Long*: the app's own record format, one row per record. Any
+  other layout is converted once with a script or the user's own AI
+  agent, guided by the documented format (Beta's column-mapping screen
+  for bank files also takes history). Imported periods without money
+  in/out show net worth change only; contributions vs. growth and savings
+  pace start where that data starts.
+- **Validation**: duplicate snapshot dates, sanity warnings on large
+  balance jumps, contributions that exceed available room, and a
+  withdrawal from one registered account followed by a deposit to another
+  of the same kind in the same year (flagged: either it was a direct
+  transfer, or it used room).
+
+### Features
+
+**Net worth**
+- Total, assets vs. liabilities, per-account history (stacked).
+- Change since last check-in and month over month.
+- Contributions vs. market growth: how much of the change is money put in
+  vs. investment return.
+- Debt payoff progress and projected payoff date (from loan details).
+- *Nice to have:* milestones (first $50k, $100k…), per-account goals,
+  best/worst months, year-over-year comparison.
+
+**Savings pace** (first test of the thesis)
+- Savings per month, measured from balances (see Core concepts),
+  employer contributions included.
+- "At your current pace": net worth projected forward from current
+  balances, average monthly savings over the last 12 months (or as many
+  as are recorded), and one return and one inflation assumption, both
+  editable, defaulting to the Projection Assumption Guidelines (return
+  for a chosen asset mix, less fees). Shown in today's dollars.
+- Pre-tax: no tax, benefits, or retirement withdrawals (those arrive in
+  1.0).
+
+**Contribution room** (TFSA, RRSP, FHSA)
+- Per pool and year: limit, used, remaining, carry-forward; FHSA
+  carry-forward cap, lifetime limit, and participation period.
+- Room is **projected** forward from the starting point, annual limits,
+  and recorded contributions and withdrawals, following each pool's rules
+  (see Core concepts); direct transfers use none.
+- RRSP room depends on prior-year earned income and pension adjustments
+  the app can't see, so each year the user is prompted to **confirm room
+  against their new NOA**, entering both the deduction limit and unused
+  contributions (available room = limit − unused); the app shows the
+  difference from its projection.
+- Over-contribution warnings, using each pool's allowance: a cumulative
+  $2,000 for the RRSP, none for the TFSA and FHSA.
+
+**Data ownership**: backups, restore, full export.
+
+### Stories
+
+- As a new user, I see my net worth within five minutes of first launch,
+  without creating any online account.
+- As a user, a check-in takes a few minutes: I update what changed and
+  note any contributions.
+- As a user, I can tell whether my net worth grew because I saved or
+  because markets moved.
+- As a user, I see my savings pace and where it leads, in today's
+  dollars, from balance check-ins alone.
+- As a user, before contributing I see how much TFSA/RRSP/FHSA room I
+  have left this year across all my accounts, and whether it's confirmed
+  or projected.
+- As a user moving my TFSA to another institution, I record a direct
+  transfer and my room doesn't change; if I withdraw and re-deposit
+  instead, the app flags it.
+- As a user, after my NOA arrives I confirm my room in under a minute.
+- As a user with a joint account, my net worth counts my share of it.
+- As a user switching from my own spreadsheet, I import years of net
+  worth history laid out one column per account.
+- As a user, I can point an AI agent or my own script at my data folder
+  and it can read everything, guided by a documented schema.
+- As a user, I can back up, restore on a new machine, and export
+  everything to plain files.
+
+**Done when**:
+- A new user with a synthetic set of accounts can set up, import a year
+  of wide-format history, do two check-ins, and get net worth,
+  contributions vs. growth, savings pace, and room figures that match a
+  hand-checked calculation, including: a TFSA withdrawal; a direct
+  transfer between two TFSAs (no room used); a withdraw-and-redeposit
+  between TFSAs (flagged); an RRSP and a group RRSP sharing one room; an
+  RRSP contribution in the first 60 days of the year; an NOA confirmation
+  with unused contributions; and a joint account at 50%.
+- **Usage gate**: the app has replaced a spreadsheet for real net worth
+  tracking over two months of check-ins.
+
+---
+
+## Beta — spending and cash flow
+
+Adds transaction-tracked accounts, so the app can replace day-to-day
+expense tracking.
+
+### Setup additions
+
+- Switch accounts to transaction-tracked.
+- Income sources: paycheques (gross, deductions, take-home pay,
+  frequency) and irregular income (bonus, side income, tax refund or
+  balance owing). Paycheque deductions that go into accounts (group RRSP,
+  DC pension, VRSP) and employer contributions (including to a DPSP) are
+  captured as contributions to the right account, each counted against
+  its room pool or pension adjustment. DB pension contributions are a
+  deduction, not savings: they buy the pension income stream.
+- Expense categories: a default Canadian template with two levels
+  (group → category, e.g. Food → Groceries), editable; each category is
+  flagged fixed or variable.
+
+### Data in
+
+- **Quick entry**: keyboard-fast forms for expenses, income, and
+  transfers on accounts that aren't imported (cash, or accounts kept by
+  hand); remembers recent categories and payees.
+- **Bank/card/brokerage file import**: CSV and OFX/QFX. Column mapping set
+  once per institution and remembered; the same screen also imports net
+  worth history in other layouts. Preview before commit; duplicates
+  detected and skipped; each import undoable as a batch.
+- **Scheduled transactions**: recurring items (rent, paycheques,
+  subscriptions, insurance). On accounts that aren't imported they post on
+  their date and are confirmed or edited; on imported accounts they show
+  only as upcoming items, and the import records the real transaction.
+- **One record per real transaction**: a transaction can arrive twice in
+  four ways, and each is handled — overlapping imports (duplicates
+  skipped), the two sides of a transfer in two imports (e.g. chequing →
+  TFSA, matched so they aren't counted twice), scheduled + imported
+  (scheduled items don't post on imported accounts), and quick entry +
+  imported (quick entry only on accounts that aren't imported).
+- **Reconciliation in the check-in**: transaction-tracked accounts appear
+  in the check-in too. The user enters the bank's balance, the app shows
+  the gap from its own balance, and the user finds the missing
+  transaction or records an adjustment.
+- **Split transactions**: one purchase across several categories (a
+  big-box receipt that's part groceries, part household).
+- **Payee cleanup and memory**: imported payee names are cleaned up by
+  user rules ("AMZN MKTP CA*2X…" → "Amazon"), and each payee remembers
+  its last category so the next import is pre-categorized.
+- **Review queue**: newly imported or scheduled transactions wait in a
+  queue to be approved one by one or in bulk; bulk categorization.
+- Memo field on every transaction.
+
+### Features
+
+**Spending**
+- By group and category; fixed vs. variable split.
+- Time filters (month, quarter, year, custom) and category drill-down.
+- Monthly totals and trends; searchable, sortable transaction list.
+- Transactions can be flagged **one-off** (a car repair, a wedding) so
+  they can be excluded from "typical" spending.
+
+**Category targets** (simple budgeting)
+- Optional monthly target per category; budget vs. actual with drift
+  warnings mid-month.
+- Targets can be suggested from typical spending (average of recent
+  months, one-offs excluded), so the starting budget reflects reality.
+
+**Cash flow**
+- Income vs. spending per month.
+- Savings rate, defined as (take-home income + payroll contributions −
+  spending) ÷ (take-home income + payroll contributions), with transfers
+  excluded. Take-home income is pay after deductions plus irregular
+  income; payroll contributions are the user's own deductions into
+  accounts. Employer contributions are shown separately, not counted as
+  the user's savings (the savings pace still includes them, since they
+  grow with the rest).
+- Amount invested per month, by account.
+
+**Contribution room estimate**
+- Gross employment income lets the app estimate next year's RRSP room
+  (18% of earned income, up to the annual limit, less the pension
+  adjustment) before the NOA arrives; shown as projected room until
+  confirmed against the NOA. The pension adjustment is estimated from
+  paycheque contributions for DPSP and DC plans, and entered from the T4
+  or pension statement for a DB plan.
+
+### Stories
+
+- As a user, I log a cash expense in a few seconds with date, amount, and
+  category.
+- As a user, I drop my bank's CSV export into the app, map columns the
+  first time, preview, and import; next month it just works.
+- As a user, re-importing an overlapping file doesn't create duplicates,
+  and a bad import can be undone in one step.
+- As a user, my credit-card payment and TFSA contribution don't show up
+  as spending.
+- As a user, my rent and paycheque appear on schedule; on accounts I
+  import, the import records them and nothing is doubled.
+- As a user, during my check-in I see if an account doesn't match my bank
+  and fix the gap.
+- As a user, I can answer "what did I spend on food last quarter vs. the
+  same quarter last year?"
+- As a user, I split one receipt across groceries and household.
+- As a user, after the first month most imported transactions arrive
+  already categorized with readable payee names; I just approve them.
+- As a user, I set a monthly target for each category, starting from
+  what I actually spend, and see mid-month where I'm drifting.
+- As a user, I see at a glance my net worth, this month's spending vs.
+  usual, and my savings rate.
+- As a user, my group RRSP deductions and employer match show up as
+  contributions without extra entry.
+
+**Done when**:
+- A synthetic user's three months of bank and card exports import
+  without duplicates; transfers are matched (including into a
+  balance-only account, counted once); a scheduled rent payment on an
+  imported account isn't doubled by the import; splits and payee rules
+  apply; a deliberately missing transaction shows up as a reconciliation
+  gap and is resolved; and spending, cash flow, savings rate with payroll
+  contributions, and budget vs. actual match a hand-checked calculation.
+- **Usage gate**: the app has replaced the previous spending tracker for
+  two months of real use.
+
+---
+
+## 1.0 — planning from actuals
+
+Delivers the thesis: plans built on recorded data. Ships in English and
+French.
+
+### Setup additions
+
+- Profile: spouse's net income, if any (for Québec's family-income
+  credits).
+- QPP: figures from the user's Retraite Québec statement of
+  participation.
+- Income streams: a defined-benefit pension, and any other expected
+  income (see Building blocks below).
+- Book value for non-registered accounts, recorded at check-in.
+
+### Planning
+
+Defaults come from recorded data where the user has it (spending,
+savings, balances) and from published sources where they don't (returns,
+inflation, indexation); the user can override any assumption.
+
+1. **Spending baseline**: typical annual spending, from the best data
+   available — 12 months or more of transaction-tracked spending, one-off
+   transactions excluded; otherwise 12 months or more of check-ins with
+   take-home income (from paycheque setup, or entered as an annual
+   figure), as income − savings, which works with balance-only accounts
+   and catches seasonal costs; otherwise the months available,
+   annualized. With under 3 months of either, the user enters an
+   estimate. The user can adjust any baseline.
+2. **Tax estimate**, federal + Québec, current and future years with
+   stated indexation assumptions. Scope: employment income, investment
+   income (interest, dividends, capital gains), retirement income
+   (QPP/CPP, OAS, RRSP/RRIF and pension withdrawals), RRSP and FHSA
+   deductions, QPP, QPIP and EI contributions. Not supported:
+   self-employment and business income. Québec is the most distinct
+   province, so it forces the engine to treat provinces properly from day
+   one: a separate provincial return (TP-1, Revenu Québec), the federal
+   Québec abatement, QPP instead of CPP, QPIP instead of part of EI, and
+   Québec's own credits — including the age, living-alone, and
+   retirement-income amounts, reduced on family income. The engine mainly
+   feeds the projection; its one standalone use is an estimated refund
+   for a planned RRSP or FHSA contribution.
+3. **Investment income without holdings**: for non-registered accounts,
+   the projection splits returns into interest, eligible dividends, and
+   capital gains by an editable mix, and taxes the capital gain on each
+   withdrawal in proportion to the account's unrealized gain (balance −
+   book value).
+4. **Projection**: year-by-year cash flow and net worth to a chosen end
+   age, seeded from the spending baseline, actual savings, and balances.
+   Return, inflation, and income-growth defaults come from the Projection
+   Assumption Guidelines (returns from its asset-class figures for the
+   user's asset mix, less fees), never from the user's own past returns;
+   all are editable. Shown in today's dollars by default, with a toggle
+   to future dollars. Results are shown across a range of life
+   expectancies (e.g. 85 / 90 / 95, editable), so the age savings run
+   out is visible rather than hidden behind one end age.
+5. **Retirement withdrawals (simple)**: a fixed, documented order of
+   drawing from accounts in retirement, plus the mandatory rules — RRSP
+   converted to a RRIF by the end of the year the user turns 71, and RRIF
+   minimum withdrawals. Optimizing the order is Later.
+6. **Government benefits**: QPP (start age 60–72; CPP 60–70 outside
+   Québec) and OAS (65–70, with clawback) estimates. QPP comes from the
+   user's statement of participation, since the app never has the full
+   earnings history, adjusted for the chosen start age with the official
+   factors (the early-start reduction itself depends on the pension
+   amount); until a statement is entered, it's estimated from current
+   employment income. OAS uses years of Canadian residence after 18 (40
+   for the full pension) and includes the 10% increase at 75. The OAS
+   clawback uses net income as defined on the return — RRIF and RRSP
+   withdrawals, QPP/CPP, OAS itself, pensions, grossed-up dividends, and
+   taxable capital gains; TFSA withdrawals excluded — against that year's
+   indexed threshold.
+7. **Building blocks**: every plan and scenario is assembled from three
+   kinds of dated items — a one-time amount (an inheritance, a car,
+   closing costs); a recurring amount over a period, indexed (a DB
+   pension with its bridge benefit, part-time work in retirement, rent, a
+   raise); and an asset or debt added at a date (a home, a mortgage).
+   Templates pre-fill common combinations.
+8. **Home purchase** (template): purchase year and price; down payment
+   from savings, an FHSA withdrawal, and/or a Home Buyers' Plan
+   withdrawal from the RRSP (repaid over 15 years, with any missed
+   repayment added to income); closing costs (Québec's welcome tax,
+   notary) and mortgage default insurance when the down payment is under
+   20%; mortgage rate, term, and amortization; property value growth and
+   rent increases (defaults from the Projection Assumption Guidelines);
+   ownership costs replacing rent. Enough to compare buying vs. renting;
+   principal-residence tax rules and rental property are Later.
+9. **Retirement questions**: earliest retirement age for a given spending
+   level; spending supportable for a given retirement age.
+10. **Scenarios**: named what-ifs (retirement age, savings, spending, a
+    home purchase, a job change, extra debt payments: interest and time
+    saved), built from the same building blocks and templates and
+    compared side by side.
+11. **Plan savings target**: the chosen plan sets the monthly savings it
+    needs, and the dashboard shows it next to the actual savings pace, so
+    daily tracking shows whether the plan is on track.
+
+### Stories
+
+- As a user, my projection uses what I actually spend and save, not a
+  number I guessed — and one-off costs don't distort it — even if I've
+  only ever done balance check-ins.
+- As a user, I can ask "if I save $500 more per month, when can I
+  retire?" and get an answer with the assumptions shown.
+- As a user, I can compare "buy a home in 3 years" vs. "keep renting" on
+  net worth at 65, including closing costs and an FHSA or Home Buyers'
+  Plan withdrawal.
+- As a user with a defined-benefit pension, my projection counts it as
+  income from the age it starts.
+- As a user, I see every assumption (inflation, returns, tax indexation)
+  in one place and can change it.
+- As a user, I see the estimated tax refund from a planned RRSP or FHSA
+  contribution before I make it.
+- As a user, my retirement projection respects the RRIF conversion at 71
+  and minimum withdrawals, so its tax figures are realistic.
+- As a user, my everyday dashboard shows the monthly savings my plan
+  needs next to what I actually save.
+- As a French-speaking user, I use the whole app in French.
+
+**Done when**:
+- For a set of synthetic Québec taxpayers — employment, retirement, and
+  investment income, including one whose spouse's income reduces the
+  Québec age amount — federal and Québec tax match hand-filled official
+  forms (federal return, TP-1 and schedules) and certified tax software,
+  to the dollar.
+- A projection for a synthetic user — including a home purchase with an
+  FHSA withdrawal and closing costs, a DB pension with a bridge benefit,
+  non-registered withdrawals with capital gains, and RRIF conversion at
+  71 — matches a hand-checked calculation.
+- An OAS clawback example (income above the threshold, mixing RRIF
+  withdrawals, QPP, and dividends) matches a hand calculation from the
+  official threshold and rules, and certified tax software.
+- Every screen is available in French.
+- **Usage gate**: a plan seeded from at least a year of real recorded
+  data has replaced a guessed-input plan (spreadsheet or calculator).
+
+---
+
+## 1.1 — budgeting
+
+Builds on Beta's monthly targets. Not zero-based: the user isn't required
+to assign every dollar (that mode is Later).
+
+- **Target types**: a fixed monthly amount (groceries); an amount needed
+  by a date (car insurance due in October, so set aside 1/n each month);
+  a balance to build and keep (emergency fund).
+- **Sinking funds** are categories with a by-date or balance target: they
+  carry a running balance that builds monthly and is spent down when the
+  bill arrives.
+- **Rollover**: unspent or overspent amounts carry into next month's
+  category balance.
+- **Quick fill**: set this month's targets in one action from "what my
+  targets need", "same as last month", or "my average spending".
+- **Planning baseline**: with under 12 months of history, the spending
+  baseline adds sinking-fund targets to cover seasonal costs not yet
+  seen.
+
+### Stories
+
+- As a user, I set up next month's budget in one click from my targets.
+- As a user, when my annual car insurance bill arrives the money is
+  already set aside in its sinking fund.
+
+**Done when**:
+- Budgeting for a synthetic user — a by-date sinking fund and a month of
+  rollover (one category under, one over) — matches a hand-checked
+  calculation.
+- **Usage gate**: the app has been used for real budgeting for two
+  months, with at least one irregular bill paid from a sinking fund.
+
+---
+
+## After 1.1 — next candidates
+
+- **Contribution strategy**: TFSA vs. RRSP vs. FHSA trade-offs given
+  income and room; FHSA → RRSP transfer if no home is bought.
+- **QPP / OAS timing comparison**: compare pairs of start ages by running
+  each through the full projection — not a standalone break-even age —
+  since timing changes withdrawals, taxes, and the OAS clawback. Shows
+  after-tax spending and the age savings run out for each pair across the
+  life-expectancy range; presents the trade-offs without naming a single
+  "best" age. Every result matches an ordinary projection run with the
+  same inputs.
+- **Uncertainty**: range of outcomes from varying returns (Monte Carlo
+  and/or historical backtest), once the deterministic projection is
+  trusted.
+- **More provinces** after Québec.
+- Alpha nice-to-haves not yet shipped (milestones, goals, best/worst
+  months, year-over-year).
+- Smarter auto-categorization beyond payee memory (amount and memo
+  rules).
+- Saved custom views: a chosen subset of categories or accounts across
+  groups (e.g. "car costs", "kids").
+- Cleared flags in reconciliation: transactions marked as they match the
+  bank, so a gap is found faster.
+
+## Later — only if a real need appears
+
+- **Quick expense entry from a phone.** Requires deciding how entries
+  reach the data folder without a server.
+- **Modelling two people together**: household totals, both people's tax,
+  room, and benefits, and the features that need them: pension income
+  splitting, spousal RRSP strategy, survivor benefits. Ownership shares
+  and the spouse's net income are in from the start (see Open decisions
+  for the projection's unit).
+- **Zero-based (envelope) budgeting mode**, opt-in: every dollar on hand
+  is assigned to a category ("ready to assign"), overspending is covered
+  by moving money between categories, credit-card payment categories (card
+  spending moves money into a payment category), "get a month ahead"
+  tracking, and age of money (how long money sits before it's spent).
+  Gated on data entry being fast enough (likely phone entry), since the
+  method only works if every transaction is recorded.
+- **Foreign-currency accounts** (USD first).
+- **Holdings**: securities, asset allocation, and per-security ACB and
+  capital-gains tracking for non-registered accounts (account-level book
+  value is part of 1.0).
+- PDF statement parsing.
+- Receipt photos attached to transactions (most useful once phone entry
+  exists).
+- Retirement-phase tools: RRSP meltdown, withdrawal-order optimization,
+  LIF withdrawal limits, detailed defined-benefit options (commuted
+  value, survivor options).
+- RESP planning; rental property and principal-residence tax rules;
+  estate and probate estimates; PDF report export.
+
+## Explicitly out of scope
+
+Revisit only deliberately:
+
+- Cloud sync, a hosted version, user accounts and sign-in, live
+  bank/brokerage connections — they break the privacy model.
+- A built-in AI chat assistant, a public API, or third-party automation
+  integrations — instead the data is open, so users bring their own agent
+  or script.
+- Shared budgets across separate users — modelling two people together
+  (Later) covers one household in one data folder.
+- Cross-border / expat tax, self-employment and business income,
+  corporate/holdco structures, insurance needs analysis, composite
+  "readiness" scores — large surface or easy-to-get-wrong rules for a
+  single-user tool.
