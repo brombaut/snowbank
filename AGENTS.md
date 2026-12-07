@@ -11,6 +11,12 @@ pushed, or quoted in tracked files, commit messages, issues, or PRs.
 (`CLAUDE.local.md` is a gitignored symlink to it, auto-loaded by Claude
 Code.)
 
+## Branching
+
+Work and commit directly on `main` — no feature branches or PRs — until
+the proof of concept (Alpha in `ROADMAP.md`) is done. This overrides any
+default to branch first. The decision is reviewed when Alpha is done.
+
 ## Tracker split
 
 Two trackers, two purposes — keep them clean.
