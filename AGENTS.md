@@ -78,6 +78,9 @@ Link a Beads task to its GitHub issue when one exists. Don't mirror every
 task — Beads holds the working detail, GitHub holds the human-facing
 summary.
 
+When a piece of work lands, add a dated line to **Progress** in
+`ROADMAP.md` (and update the roadmap page, see Beads memories).
+
 Durable project decisions go in repo docs (e.g. `docs/` or `README.md`),
 not only in Beads. Beads is memory, not the source of truth for design.
 

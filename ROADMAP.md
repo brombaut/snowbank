@@ -11,6 +11,37 @@ staged as **Alpha → Beta → 1.0 → 1.1**. Architecture and storage format
 are in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), with the tech
 stack.
 
+## Progress
+
+Where things stand. Add a dated line under **Done** when work lands, and
+move items between the other lists as plans change.
+
+**Done**
+
+| Date | What |
+|---|---|
+| 6 Dec 2026 | Feature roadmap |
+| 7 Dec 2026 | Architecture, design system, and tech stack (Rust server, Svelte 5 UI) |
+| 7 Dec 2026 | Walking skeleton: accounts, check-ins and net worth, served from one local program |
+| 7 Dec 2026 | Money in and out at check-in, joint account shares, check-in warnings |
+| 8 Dec 2026 | Alpha features: history import, contribution room (TFSA, RRSP, FHSA), savings pace, loan payoff, export, data folder choice, daily backups; screens rebuilt to the design mocks |
+| 8 Dec 2026 | Net worth by account chart, saved savings pace assumptions; the Alpha "done when" test passes |
+
+**Now**: Alpha in real use. Real net worth data goes in, and feedback is
+fixed as it comes.
+
+**Next**
+- Alpha loose ends: withdraw-and-redeposit warnings for imported history,
+  spousal RRSPs.
+- Beta: transactions, bank file import, spending and cash flow.
+- The tax engine, built and tested on its own while Beta is underway.
+
+**Later**
+- 1.0: planning from actuals (tax, QPP, OAS, projection, scenarios), and
+  French.
+- 1.1: budgeting.
+- After 1.1: see the candidates at the end of this page.
+
 ## Thesis
 
 Most retirement planners start from *guessed* inputs (spending, savings
