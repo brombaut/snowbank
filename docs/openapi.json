@@ -183,7 +183,8 @@
         "required": [
           "id",
           "name",
-          "kind"
+          "kind",
+          "share_pct"
         ],
         "properties": {
           "id": {
@@ -195,6 +196,12 @@
           },
           "name": {
             "type": "string"
+          },
+          "share_pct": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The user's share in percent: 100 unless the account is joint.",
+            "minimum": 0
           }
         }
       },
@@ -223,7 +230,18 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Figure",
-                "description": "None when the account has no check-in on or before the date."
+                "description": "The whole account's balance. None when the account has no check-in\non or before the date."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "counted": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Figure",
+                "description": "The user's share of the balance, as counted in net worth."
               },
               {
                 "type": "null"
@@ -241,6 +259,7 @@
         "type": "object",
         "required": [
           "saved",
+          "flags",
           "before",
           "after"
         ],
@@ -252,6 +271,13 @@
           "before": {
             "$ref": "#/components/schemas/NetWorth",
             "description": "Net worth on the check-in date without this check-in."
+          },
+          "flags": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Flag"
+            },
+            "description": "Things to look at; they don't stop the save."
           },
           "id": {
             "type": [
@@ -298,6 +324,75 @@
           }
         }
       },
+      "Flag": {
+        "type": "object",
+        "description": "Something to look at before saving. Doesn't block the save.",
+        "required": [
+          "code",
+          "message"
+        ],
+        "properties": {
+          "account_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "code": {
+            "$ref": "#/components/schemas/FlagCode"
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "FlagCode": {
+        "type": "string",
+        "enum": [
+          "duplicate_date",
+          "large_change"
+        ]
+      },
+      "Movement": {
+        "type": "object",
+        "description": "Money moved in or out of an account since its previous check-in.",
+        "required": [
+          "account_id",
+          "kind",
+          "cents"
+        ],
+        "properties": {
+          "account_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "cents": {
+            "$ref": "#/components/schemas/Cents",
+            "description": "Always positive; `kind` gives the direction."
+          },
+          "counterpart_account_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "For a transfer, the other account when it is tracked in Snowbank."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/MovementKind"
+          }
+        }
+      },
+      "MovementKind": {
+        "type": "string",
+        "enum": [
+          "contribution",
+          "withdrawal",
+          "transfer_in",
+          "transfer_out"
+        ]
+      },
       "NetWorth": {
         "type": "object",
         "required": [
@@ -341,6 +436,12 @@
           },
           "name": {
             "type": "string"
+          },
+          "share_pct": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The user's share in percent, 1 to 100. Defaults to 100; 50 for a\ntypical joint account.",
+            "minimum": 0
           }
         }
       },
@@ -372,11 +473,19 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/NewBalance"
-            }
+            },
+            "description": "Balances for the accounts that changed; leave the rest out."
           },
           "date": {
             "type": "string",
             "format": "date"
+          },
+          "movements": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Movement"
+            },
+            "description": "Money moved in or out since each account's previous check-in.\nOnly for investment and registered accounts with a balance here."
           }
         }
       },

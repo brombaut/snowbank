@@ -7,7 +7,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::NaiveDate;
-use engine::{Account, AccountKind, Cents, NetWorth};
+use engine::{Account, AccountKind, Cents, Flag, Movement, NetWorth};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
@@ -87,6 +87,14 @@ async fn list_accounts(State(s): State<AppState>) -> ApiResult<Json<Vec<Account>
 struct NewAccount {
     name: String,
     kind: AccountKind,
+    /// The user's share in percent, 1 to 100. Defaults to 100; 50 for a
+    /// typical joint account.
+    #[serde(default = "full_share")]
+    share_pct: u8,
+}
+
+fn full_share() -> u8 {
+    100
 }
 
 /// Adds an account.
@@ -103,14 +111,22 @@ async fn add_account(
     if name.is_empty() {
         return Err(bad("Account name can't be empty."));
     }
-    let account = s.lock().unwrap().add_account(name, body.kind)?;
+    if !(1..=100).contains(&body.share_pct) {
+        return Err(bad("Ownership share must be between 1 and 100 percent."));
+    }
+    let account = s.lock().unwrap().add_account(name, body.kind, body.share_pct)?;
     Ok((StatusCode::CREATED, Json(account)))
 }
 
 #[derive(Deserialize, ToSchema)]
 struct NewCheckIn {
     date: NaiveDate,
+    /// Balances for the accounts that changed; leave the rest out.
     balances: Vec<NewBalance>,
+    /// Money moved in or out since each account's previous check-in.
+    /// Only for investment and registered accounts with a balance here.
+    #[serde(default)]
+    movements: Vec<Movement>,
 }
 
 /// A recorded balance. Liabilities are the amount owed.
@@ -132,6 +148,8 @@ struct CheckInResult {
     saved: bool,
     /// The new check-in's id; null for a preview.
     id: Option<i64>,
+    /// Things to look at; they don't stop the save.
+    flags: Vec<Flag>,
     /// Net worth on the check-in date without this check-in.
     before: NetWorth,
     /// Net worth on the check-in date with it.
@@ -168,8 +186,41 @@ async fn add_check_in(
             )));
         }
     }
+    for m in &body.movements {
+        let Some(account) = accounts.iter().find(|a| a.id == m.account_id) else {
+            return Err(bad(format!("No account with id {}.", m.account_id)));
+        };
+        if !account.kind.tracks_movements() {
+            return Err(bad(format!(
+                "Money in and out is recorded only for investment and registered accounts; {} isn't one.",
+                account.name
+            )));
+        }
+        if !seen.contains(&m.account_id) {
+            return Err(bad(format!(
+                "Record {}'s balance in this check-in along with the money moved.",
+                account.name
+            )));
+        }
+        if m.cents.0 <= 0 {
+            return Err(bad(format!(
+                "Amounts moved must be positive; the kind gives the direction ({}).",
+                account.name
+            )));
+        }
+        if let Some(c) = m.counterpart_account_id {
+            if !m.kind.is_transfer() {
+                return Err(bad("Only a transfer can name another account."));
+            }
+            if c == m.account_id || !accounts.iter().any(|a| a.id == c) {
+                return Err(bad(format!("Transfer counterpart {c} isn't another account.")));
+            }
+        }
+    }
 
+    let pairs: Vec<(i64, Cents)> = body.balances.iter().map(|b| (b.account_id, b.cents)).collect();
     let mut balances = store.balances()?;
+    let flags = engine::check_in_flags(&accounts, &balances, body.date, &pairs, &body.movements);
     let before = engine::net_worth(&accounts, &balances, body.date);
     // Appended last, so the new balances win over any on the same date.
     balances.extend(body.balances.iter().map(|b| engine::Balance {
@@ -179,12 +230,11 @@ async fn add_check_in(
     }));
     let after = engine::net_worth(&accounts, &balances, body.date);
 
-    let mut res = CheckInResult { saved: false, id: None, before, after };
+    let mut res = CheckInResult { saved: false, id: None, flags, before, after };
     if q.preview {
         return Ok((StatusCode::OK, Json(res)));
     }
-    let pairs: Vec<(i64, Cents)> = body.balances.iter().map(|b| (b.account_id, b.cents)).collect();
-    res.id = Some(store.add_check_in(body.date, &pairs)?);
+    res.id = Some(store.add_check_in(body.date, &pairs, &body.movements)?);
     res.saved = true;
     Ok((StatusCode::CREATED, Json(res)))
 }

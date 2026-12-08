@@ -1,7 +1,7 @@
 //! The data folder: SQLite file, lock, backups, migrations.
 
 use chrono::NaiveDate;
-use engine::{Account, AccountKind, Balance, Cents};
+use engine::{Account, AccountKind, Balance, Cents, Movement};
 use rusqlite::{Connection, params};
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
@@ -14,7 +14,10 @@ const LOCK_FILE: &str = ".lock";
 const KEEP_BACKUPS: usize = 20;
 
 /// Numbered migrations. Entry n brings the schema to version n + 1.
-const MIGRATIONS: &[&str] = &[include_str!("../migrations/0001_init.sql")];
+const MIGRATIONS: &[&str] = &[
+    include_str!("../migrations/0001_init.sql"),
+    include_str!("../migrations/0002_movements_and_share.sql"),
+];
 
 pub struct Store {
     conn: Connection,
@@ -75,7 +78,7 @@ impl Store {
     }
 
     pub fn accounts(&self) -> Result<Vec<Account>> {
-        let mut stmt = self.conn.prepare("SELECT id, name, kind FROM accounts ORDER BY id")?;
+        let mut stmt = self.conn.prepare("SELECT id, name, kind, share_pct FROM accounts ORDER BY id")?;
         stmt.query_map([], |r| {
             let kind: String = r.get(2)?;
             Ok(Account {
@@ -83,24 +86,31 @@ impl Store {
                 name: r.get(1)?,
                 // The CHECK constraint keeps kind to known values.
                 kind: AccountKind::parse(&kind).expect("unknown account kind in database"),
+                share_pct: r.get(3)?,
             })
         })?
         .collect()
     }
 
-    pub fn add_account(&self, name: &str, kind: AccountKind) -> Result<Account> {
+    pub fn add_account(&self, name: &str, kind: AccountKind, share_pct: u8) -> Result<Account> {
         self.conn.execute(
-            "INSERT INTO accounts (name, kind) VALUES (?1, ?2)",
-            params![name, kind.as_str()],
+            "INSERT INTO accounts (name, kind, share_pct) VALUES (?1, ?2, ?3)",
+            params![name, kind.as_str(), share_pct],
         )?;
         Ok(Account {
             id: self.conn.last_insert_rowid(),
             name: name.to_owned(),
             kind,
+            share_pct,
         })
     }
 
-    pub fn add_check_in(&mut self, date: NaiveDate, balances: &[(i64, Cents)]) -> Result<i64> {
+    pub fn add_check_in(
+        &mut self,
+        date: NaiveDate,
+        balances: &[(i64, Cents)],
+        movements: &[Movement],
+    ) -> Result<i64> {
         let tx = self.conn.transaction()?;
         tx.execute("INSERT INTO check_ins (date) VALUES (?1)", params![date])?;
         let id = tx.last_insert_rowid();
@@ -108,6 +118,13 @@ impl Store {
             tx.execute(
                 "INSERT INTO balances (check_in_id, account_id, cents) VALUES (?1, ?2, ?3)",
                 params![id, account_id, cents.0],
+            )?;
+        }
+        for m in movements {
+            tx.execute(
+                "INSERT INTO movements (check_in_id, account_id, kind, cents, counterpart_account_id)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![id, m.account_id, m.kind.as_str(), m.cents.0, m.counterpart_account_id],
             )?;
         }
         tx.commit()?;

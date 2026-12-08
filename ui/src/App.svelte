@@ -1,41 +1,35 @@
 <script lang="ts">
-  import { addAccount, addCheckIn, getNetWorth, getStatus, kinds, type AccountKind, type NetWorth } from './api';
+  import {
+    addAccount, addCheckIn, getNetWorth, getStatus, kinds, previewCheckIn,
+    type AccountKind, type Flag, type NetWorth, type NewCheckIn,
+  } from './api';
   import { formatCents, formatDate, t } from './i18n';
 
   const today = new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD in local time
 
   let nw = $state<NetWorth | null>(null);
+  let warnings = $state<string[]>([]);
   let error = $state('');
 
   let newName = $state('');
   let newKind = $state<AccountKind>('tfsa');
+  let newShare = $state(100);
+  let newBalance = $state('');
 
+  interface Row { balance: string; moneyIn: string; moneyOut: string; transfer: boolean }
   let checkInDate = $state(today);
-  let entries = $state<Record<number, string>>({});
+  let rows = $state<Record<number, Row>>({});
+  /** A previewed check-in with flags, waiting for "Save anyway". */
+  let pending = $state<{ body: NewCheckIn; flags: Flag[] } | null>(null);
 
   const liability = (k: AccountKind) => k === 'credit_card' || k === 'loan';
+  // Matches AccountKind::tracks_movements in crates/engine.
+  const tracksMovements = (k: AccountKind) => ['tfsa', 'rrsp', 'fhsa', 'non_registered'].includes(k);
 
-  async function run(action: () => Promise<unknown>) {
-    error = '';
-    try {
-      await action();
-      nw = await getNetWorth();
-    } catch (e) {
-      error = e instanceof Error ? e.message : String(e);
-    }
-  }
-
-  let warnings = $state<string[]>([]);
-  run(async () => {
-    warnings = (await getStatus()).warnings;
-  });
-
-  function submitAccount(e: SubmitEvent) {
-    e.preventDefault();
-    run(async () => {
-      await addAccount({ name: newName, kind: newKind });
-      newName = '';
-    });
+  /** 123450 -> "1234.50", for pre-filling inputs. */
+  function centsToInput(cents: number): string {
+    const abs = Math.abs(cents);
+    return `${cents < 0 ? '-' : ''}${Math.trunc(abs / 100)}.${String(abs % 100).padStart(2, '0')}`;
   }
 
   /** "1,234.5" -> 123450. Integer maths only; null if not an amount. */
@@ -47,26 +41,91 @@
     return m[1] ? -cents : cents;
   }
 
-  function submitCheckIn(e: SubmitEvent) {
-    e.preventDefault();
-    const balances: { account_id: number; cents: number }[] = [];
-    for (const [id, value] of Object.entries(entries)) {
-      if (!value.trim()) continue;
-      const cents = parseCents(value);
-      if (cents === null) {
-        error = t('check_in.bad_amount', { value });
-        return;
-      }
-      balances.push({ account_id: Number(id), cents });
+  async function load() {
+    nw = await getNetWorth();
+    rows = Object.fromEntries(
+      nw.accounts.map((l) => [
+        l.account.id,
+        { balance: l.balance ? centsToInput(l.balance.cents) : '', moneyIn: '', moneyOut: '', transfer: false },
+      ]),
+    );
+  }
+
+  /** Runs an API action, then reloads unless the action returns false. */
+  async function run(action: () => Promise<unknown>) {
+    error = '';
+    try {
+      if ((await action()) !== false) await load();
+    } catch (e) {
+      error = e instanceof Error ? e.message : String(e);
     }
-    if (!balances.length) {
-      error = t('check_in.nothing');
+  }
+
+  run(async () => {
+    warnings = (await getStatus()).warnings;
+  });
+
+  function submitAccount(e: SubmitEvent) {
+    e.preventDefault();
+    const cents = newBalance.trim() ? parseCents(newBalance) : null;
+    if (newBalance.trim() && cents === null) {
+      error = t('check_in.bad_amount', { value: newBalance });
       return;
     }
     run(async () => {
-      await addCheckIn({ date: checkInDate, balances });
-      entries = {};
+      const account = await addAccount({ name: newName, kind: newKind, share_pct: newShare });
+      if (cents !== null) {
+        await addCheckIn({ date: today, balances: [{ account_id: account.id, cents }] });
+      }
+      newName = '';
+      newShare = 100;
+      newBalance = '';
     });
+  }
+
+  /** Builds the check-in from rows that changed; an error message if an amount is bad. */
+  function buildCheckIn(): NewCheckIn | string {
+    const body: NewCheckIn = { date: checkInDate, balances: [], movements: [] };
+    for (const line of nw?.accounts ?? []) {
+      const id = line.account.id;
+      const row = rows[id];
+      const amounts: number[] = [];
+      for (const value of [row.balance, row.moneyIn, row.moneyOut]) {
+        const cents = value.trim() ? parseCents(value) : 0;
+        if (cents === null) return t('check_in.bad_amount', { value });
+        amounts.push(cents);
+      }
+      const [balance, moneyIn, moneyOut] = amounts;
+      const changed = !line.balance || balance !== line.balance.cents;
+      if (!row.balance.trim() || (!changed && !moneyIn && !moneyOut)) continue;
+      body.balances.push({ account_id: id, cents: balance });
+      if (moneyIn) body.movements!.push({ account_id: id, kind: row.transfer ? 'transfer_in' : 'contribution', cents: moneyIn });
+      if (moneyOut) body.movements!.push({ account_id: id, kind: row.transfer ? 'transfer_out' : 'withdrawal', cents: moneyOut });
+    }
+    return body.balances.length ? body : t('check_in.nothing');
+  }
+
+  function submitCheckIn(e: SubmitEvent) {
+    e.preventDefault();
+    const body = buildCheckIn();
+    if (typeof body === 'string') {
+      error = body;
+      return;
+    }
+    run(async () => {
+      const { flags } = await previewCheckIn(body);
+      if (flags.length) {
+        pending = { body, flags }; // keep the entries on screen
+        return false;
+      }
+      await addCheckIn(body);
+    });
+  }
+
+  function saveAnyway() {
+    const body = pending!.body;
+    pending = null;
+    run(() => addCheckIn(body));
   }
 </script>
 
@@ -120,59 +179,84 @@
       {#if nw.accounts.length}
         <form class="cfp-panel" onsubmit={submitCheckIn}>
           <header>
-            <h2 class="cfp-heading">{t('accounts.title')}</h2>
+            <h2 class="cfp-heading">{t('check_in.title')}</h2>
             <span class="cfp-caption">{t('check_in.help')}</span>
           </header>
           <table class="cfp-sheet">
             <thead>
               <tr class="hdr">
                 <th>{t('accounts.col.account')}</th>
-                <th>{t('accounts.col.type')}</th>
-                <th class="r">{t('accounts.col.balance')}</th>
                 <th>{t('accounts.col.as_of')}</th>
-                <th class="r">{t('check_in.title')}</th>
+                <th class="r">{t('accounts.col.balance')}</th>
+                <th class="r">{t('check_in.money_in')}</th>
+                <th class="r">{t('check_in.money_out')}</th>
+                <th>{t('check_in.transfer')}</th>
               </tr>
             </thead>
             <tbody>
               {#each nw.accounts as line (line.account.id)}
-                <tr>
-                  <td>{line.account.name}</td>
-                  <td class="cfp-caption">{t(`kind.${line.account.kind}`)}</td>
-                  <td class="r">
-                    {#if line.balance}
-                      <span class="cfp-num" class:is-neg={liability(line.account.kind)}>
-                        {formatCents(liability(line.account.kind) ? -line.balance.cents : line.balance.cents)}
-                      </span>
+                {@const a = line.account}
+                {#if rows[a.id]}
+                  <tr class:flag={pending?.flags.some((f) => f.account_id === a.id)}>
+                    <td>
+                      {a.name}
+                      <div class="cfp-caption">
+                        {t(`kind.${a.kind}`)}{#if a.share_pct < 100}{' · '}{t('accounts.share', { pct: String(a.share_pct) })}
+                          {#if line.counted}{` (${formatCents(line.counted.cents)})`}{/if}{/if}
+                      </div>
+                    </td>
+                    <td class="cfp-caption">{line.balance ? formatDate(line.balance.as_of) : t('accounts.none')}</td>
+                    <td class="r">
+                      <label class="cfp-affix" class:debt={liability(a.kind)}>
+                        <span>$</span>
+                        <input inputmode="decimal" aria-label={`${t('accounts.col.balance')}: ${a.name}`} bind:value={rows[a.id].balance} />
+                      </label>
+                    </td>
+                    {#if tracksMovements(a.kind)}
+                      <td class="r">
+                        <label class="cfp-affix"><span>$</span>
+                          <input inputmode="decimal" aria-label={`${t('check_in.money_in')}: ${a.name}`} bind:value={rows[a.id].moneyIn} />
+                        </label>
+                      </td>
+                      <td class="r">
+                        <label class="cfp-affix"><span>$</span>
+                          <input inputmode="decimal" aria-label={`${t('check_in.money_out')}: ${a.name}`} bind:value={rows[a.id].moneyOut} />
+                        </label>
+                      </td>
+                      <td>
+                        <input type="checkbox" aria-label={`${t('check_in.transfer')}: ${a.name}`} bind:checked={rows[a.id].transfer} />
+                      </td>
                     {:else}
-                      <span class="cfp-caption">{t('accounts.none')}</span>
+                      <td colspan="3"></td>
                     {/if}
-                  </td>
-                  <td class="cfp-caption">{line.balance ? formatDate(line.balance.as_of) : ''}</td>
-                  <td class="r">
-                    <label class="cfp-affix">
-                      <span>$</span>
-                      <input
-                        inputmode="decimal"
-                        aria-label={`${t('check_in.title')}: ${line.account.name}`}
-                        bind:value={entries[line.account.id]}
-                      />
-                    </label>
-                  </td>
-                </tr>
+                  </tr>
+                {/if}
               {/each}
               <tr class="total">
                 <td colspan="2">{t('net_worth.total')}</td>
                 <td class="r"><span class="cfp-num">{formatCents(nw.net_worth.cents)}</span></td>
-                <td colspan="2"></td>
+                <td colspan="3"></td>
               </tr>
             </tbody>
           </table>
+          {#if pending}
+            <div class="cfp-pad notes">
+              {#each pending.flags as f (f.message)}
+                <div class="cfp-note caution" role="status">{f.message}</div>
+              {/each}
+            </div>
+          {/if}
           <div class="cfp-pad actions">
             <label class="cfp-field">
               <span class="cfp-label">{t('check_in.date')}</span>
               <input class="cfp-input" type="date" required bind:value={checkInDate} />
             </label>
-            <button class="cfp-btn primary" type="submit">{t('check_in.submit')}</button>
+            {#if pending}
+              <button class="cfp-btn primary" type="button" onclick={saveAnyway}>{t('check_in.save_anyway')}</button>
+              <button class="cfp-btn" type="button" onclick={() => (pending = null)}>{t('check_in.keep_editing')}</button>
+            {:else}
+              <button class="cfp-btn primary" type="submit">{t('check_in.submit')}</button>
+            {/if}
           </div>
         </form>
       {:else}
@@ -192,6 +276,14 @@
               {#each kinds as k (k)}<option value={k}>{t(`kind.${k}`)}</option>{/each}
             </select>
           </label>
+          <label class="cfp-field">
+            <span class="cfp-label">{t('add_account.balance')}</span>
+            <span class="cfp-affix"><span>$</span><input inputmode="decimal" bind:value={newBalance} /></span>
+          </label>
+          <label class="cfp-field">
+            <span class="cfp-label">{t('add_account.share')}</span>
+            <input class="cfp-input num share" type="number" min="1" max="100" required bind:value={newShare} />
+          </label>
           <button class="cfp-btn" type="submit">{t('add_account.submit')}</button>
         </div>
       </form>
@@ -210,7 +302,19 @@
     max-width: 320px;
   }
   .cfp-affix {
-    width: 160px;
+    width: 140px;
     margin-left: auto;
+  }
+  .cfp-affix.debt input {
+    color: var(--debit);
+  }
+  .notes {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    padding-bottom: 0;
+  }
+  .share {
+    width: 80px;
   }
 </style>
