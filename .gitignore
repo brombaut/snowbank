@@ -8,3 +8,6 @@ CLAUDE.local.md
 .beads-credential-key
 .beads/proxieddb/
 *.gate.lock*
+
+# Build output
+target/

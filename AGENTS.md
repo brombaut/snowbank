@@ -17,6 +17,24 @@ Work and commit directly on `main` — no feature branches or PRs — until
 the proof of concept (Alpha in `ROADMAP.md`) is done. This overrides any
 default to branch first. The decision is reviewed when Alpha is done.
 
+## Build and test
+
+Design and stack: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
+
+```bash
+(cd ui && npm install && npm run build)   # UI: svelte-check, then Vite into ui/dist
+cargo test                                # end-to-end scenarios (crates/server/tests)
+cargo run --release                       # serves UI + API on http://127.0.0.1:4310
+(cd ui && npm run dev)                    # UI with hot reload; proxies /api to :4310
+```
+
+Settings are environment variables: `SNOWBANK_DATA` (data folder,
+default `~/.local/share/snowbank`), `SNOWBANK_BACKUPS` (default
+`<data>/backups`), `SNOWBANK_PORT`. Write Svelte 5 syntax only (runes,
+`onclick`, snippets); `svelte-check` fails the build otherwise. Schema
+changes are new numbered files in `crates/storage/migrations/`, never
+edits to existing ones.
+
 ## Tracker split
 
 Two trackers, two purposes — keep them clean.

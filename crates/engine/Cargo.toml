@@ -1,0 +1,10 @@
+[package]
+name = "engine"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+# No SQLite, HTTP or other I/O dependencies: the engine stays pure.
+[dependencies]
+chrono.workspace = true
+serde.workspace = true
