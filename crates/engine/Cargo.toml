@@ -8,5 +8,7 @@ publish.workspace = true
 # utoipa only derives API schemas for the result types.
 [dependencies]
 chrono.workspace = true
+rust_decimal = { version = "1.43.0", features = ["maths", "serde-with-str"] }
 serde.workspace = true
+serde_json.workspace = true
 utoipa.workspace = true

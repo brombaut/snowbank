@@ -11,7 +11,7 @@ All figures in the mocks are synthetic.
 1. **The sheet is the interface.** Data lives in ruled tables (hairlines, a labelled header row, subtotals and double-ruled totals) so it reads like a well-kept ledger. No column letters or row numbers: nothing in the app refers to a cell, so they would only be decoration. Charts back the sheet up; they never replace it.
 2. **Ink vs. pencil.** A figure the user recorded or confirmed is set in `ink`. A figure the app projected or estimated is set in `pencil`, in italics. Projected columns sit on `pencil-tint`. This is the most important rule in the system: the user must always see which numbers are facts and which are forecasts.
 3. **Show your working.** Every total can be traced: statements read top to bottom (room on 1 Jan − contributions = available), with a single rule above a subtotal and a double rule under a total, as on paper. Sources and as-of dates are always shown.
-4. **One brand colour, used sparingly.** `ice`, a deep teal, is the brand colour in the interface. Its lighter steps `ice-mid` and `ice-pale` appear only in the logo and as chart series. Red ink (`debit`) is for liabilities and negatives, never decoration.
+4. **One brand colour, used sparingly.** `ice`, a deep teal, is the brand colour in the interface. Its lighter steps `ice-mid` and `ice-pale` appear only in the logo and as chart series. Red ink (`debit`) is for liabilities and negatives, never decoration. Each account also has a colour the user picks from ten muted `account-*` tokens (checked together for colourblind separation); it appears only as a small swatch beside the account name, never as text colour.
 5. **Calm by default.** Flags are margin notes, not pop-ups. No confetti, no streaks, no gradients, no dark theme.
 
 ## Content fundamentals
@@ -39,13 +39,13 @@ French (1.0) formats as `1 234,56 $`; keep columns wide enough for it.
 
 ## Visual foundations
 
-- **Colour:** paper (`paper`) behind, sheets (`sheet`) on top, hairlines (`rule`) between cells, `band` for totals rows and the sidebar. Text in `ink` / `ink-2` / `ink-3`. One theme only: *Working paper*.
+- **Colour:** paper (`paper`) behind, sheets (`sheet`) on top, hairlines (`rule`) between cells, `band` for totals rows; `ice-deep` for the sidebar, with light text. Text in `ink` / `ink-2` / `ink-3`. One theme only: *Working paper*.
 - **Type:** three families, each with a job. **Source Serif 4** for screen and section titles (a document, not an app). **Public Sans** for interface text (sober, public-service plain). **IBM Plex Mono** for every amount (columns line up to the cent). All three are bundled with the app (no font requests at run time); the weights used are listed in `ui/src/fonts.ts`.
 - **Grid:** rows are 36px (`space-2` padding). Cells pad `space-3` horizontally. Panels pad `space-4`, sit `space-6` apart; page margin `space-8`.
 - **Shape:** square cells (`radius-0`), 2px on controls (`radius-1`), 4px on panels (`radius-2`) and nothing rounder.
 - **Depth:** one shadow, `shadow-sheet`: a sheet resting on the desk. Otherwise borders.
 - **States in the sheet:** selected row `ice-tint`; the cell being edited gets a 2px `ice` outline; a flagged row `caution-tint`; an error row `debit-tint`; a projected column `pencil-tint`.
-- **Charts:** flat fills from the palette, 1px `rule` gridlines, mono 11px axis labels, a legend in words. Recorded series are solid `ink` or `ice` (then `ice-mid`, `ice-pale` for further series); projected series are dashed `pencil` with a word label, no tinted field.
+- **Charts:** flat fills from the palette, 1px `rule` gridlines, mono 11px axis labels, a legend in words. Recorded series are solid `ink` or `ice` (then `ice-mid`, `ice-pale` for further series); projected series are dashed `pencil` with a word label, no tinted field. No data in tooltips: figures belong in the sheet or in labels on the chart. Tooltips only explain what a button or control does.
 
 ## Logo
 
@@ -71,7 +71,7 @@ Draw marks inline as SVG at 12–16px; never pair an icon with every nav item.
 
 ## Layout
 
-App shell: a 208px `band` sidebar headed by the logo lockup, then plain text sections (no numbers or icons; the active one on `ice-tint`), then a main column. Each screen opens with a page head: an uppercase `label` only when it adds something (a step, a source), a serif `display` title, a `caption` with the as-of date, and at most one primary button on the right. Under it, a summary strip (cells sharing hairlines), then panels.
+App shell: a 208px `ice-deep` sidebar headed by the logo lockup (lighter layers, white ground line), then plain text sections in light text (no numbers or icons; the active one on a lighter fill, no side bar), then a main column. Each screen opens with a page head: an uppercase `label` only when it adds something (a step, a source), a serif `display` title, then status labels for its facts (`.cfp-meta`: uppercase label, mono value, e.g. AS OF 30 Nov 2026), and at most one primary button on the right. No explanatory sentences under a title or in a panel head: if a heading needs a sentence to make sense, fix the heading. Nothing that duplicates the sidebar (no "New check-in" button on a screen the sidebar already reaches). No keyboard shortcuts and no shortcut hints; Enter and Tab only do what they do in any form or spreadsheet. Under it, a summary strip (cells sharing hairlines), then panels.
 
 ## Screens in this system (Alpha)
 
@@ -83,6 +83,8 @@ App shell: a 208px `band` sidebar headed by the logo lockup, then plain text sec
 | ContributionRoom | TFSA, RRSP (shared with group RRSP), FHSA room; confirmed vs. projected; NOA confirmation |
 | SavingsPace | Savings from balances, 12-month average, "at your current pace" in today's dollars, sourced assumptions |
 | Sheet, Figures, Controls | The primitives the screens are built from |
+
+The mocks are in [`screens/`](screens/README.md), one folder per card.
 
 Not yet mocked: history import preview, NOA confirmation dialog, debt payoff detail, backups / export.
 

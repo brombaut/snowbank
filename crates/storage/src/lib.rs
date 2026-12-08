@@ -1,7 +1,9 @@
 //! The data folder: SQLite file, lock, backups, migrations.
 
 use chrono::NaiveDate;
-use engine::{Account, AccountKind, Balance, Cents, Movement};
+use engine::loans::{Compounding, Frequency, LoanDetails};
+use engine::room::{Pool, RoomSource, RoomStart};
+use engine::{Account, AccountBalance, AccountColour, AccountKind, Cents, CheckIn, ImportBatch, Movement, MovementKind, NewCheckIn, Profile};
 use rusqlite::{Connection, params};
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
@@ -13,10 +15,18 @@ pub const DB_FILE: &str = "snowbank.sqlite";
 const LOCK_FILE: &str = ".lock";
 const KEEP_BACKUPS: usize = 20;
 
+/// The data file's format version: the number of migrations.
+pub const FORMAT_VERSION: usize = MIGRATIONS.len();
+
 /// Numbered migrations. Entry n brings the schema to version n + 1.
 const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0001_init.sql"),
     include_str!("../migrations/0002_movements_and_share.sql"),
+    include_str!("../migrations/0003_imports_and_property.sql"),
+    include_str!("../migrations/0004_profile_and_room.sql"),
+    include_str!("../migrations/0005_loan_details.sql"),
+    include_str!("../migrations/0006_employer_contributions.sql"),
+    include_str!("../migrations/0007_account_colour.sql"),
 ];
 
 pub struct Store {
@@ -24,6 +34,8 @@ pub struct Store {
     _lock: File,
     /// Set when the data folder looks like it is inside a synced folder.
     pub sync_warning: Option<String>,
+    pub data_dir: PathBuf,
+    pub backups_dir: PathBuf,
 }
 
 impl Store {
@@ -62,89 +74,325 @@ impl Store {
             backup(&conn, backups_dir).map_err(|e| format!("Backup failed: {e}"))?;
         }
 
+        // Foreign keys are off while migrating so tables can be rebuilt, then checked.
+        conn.execute_batch("PRAGMA foreign_keys = OFF;").map_err(|e| e.to_string())?;
         for (i, sql) in MIGRATIONS.iter().enumerate().skip(version) {
-            let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
-            tx.execute_batch(sql)
-                .and_then(|_| tx.pragma_update(None, "user_version", i + 1))
+            let failed = |e: String| format!("Migration {} failed: {e}", i + 1);
+            let tx = conn.unchecked_transaction().map_err(|e| failed(e.to_string()))?;
+            tx.execute_batch(sql).map_err(|e| failed(e.to_string()))?;
+            let broken: i64 = tx
+                .query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |r| r.get(0))
+                .map_err(|e| failed(e.to_string()))?;
+            if broken > 0 {
+                return Err(failed(format!("{broken} broken references")));
+            }
+            tx.pragma_update(None, "user_version", i + 1)
                 .and_then(|_| tx.commit())
-                .map_err(|e| format!("Migration {} failed: {e}", i + 1))?;
+                .map_err(|e| failed(e.to_string()))?;
         }
+        conn.execute_batch("PRAGMA foreign_keys = ON;").map_err(|e| e.to_string())?;
 
         Ok(Store {
             conn,
             _lock: lock,
             sync_warning: sync_warning(data_dir),
+            data_dir: data_dir.to_owned(),
+            backups_dir: backups_dir.to_owned(),
         })
     }
 
     pub fn accounts(&self) -> Result<Vec<Account>> {
-        let mut stmt = self.conn.prepare("SELECT id, name, kind, share_pct FROM accounts ORDER BY id")?;
+        let mut stmt = self.conn.prepare("SELECT id, name, kind, share_pct, colour FROM accounts ORDER BY id")?;
         stmt.query_map([], |r| {
             let kind: String = r.get(2)?;
+            let colour: String = r.get(4)?;
             Ok(Account {
                 id: r.get(0)?,
                 name: r.get(1)?,
                 // The CHECK constraint keeps kind to known values.
                 kind: AccountKind::parse(&kind).expect("unknown account kind in database"),
                 share_pct: r.get(3)?,
+                colour: AccountColour::parse(&colour).expect("unknown account colour in database"),
             })
         })?
         .collect()
     }
 
-    pub fn add_account(&self, name: &str, kind: AccountKind, share_pct: u8) -> Result<Account> {
+    pub fn add_account(&self, name: &str, kind: AccountKind, share_pct: u8, colour: AccountColour) -> Result<Account> {
+        self.daily_backup()?;
         self.conn.execute(
-            "INSERT INTO accounts (name, kind, share_pct) VALUES (?1, ?2, ?3)",
-            params![name, kind.as_str(), share_pct],
+            "INSERT INTO accounts (name, kind, share_pct, colour) VALUES (?1, ?2, ?3, ?4)",
+            params![name, kind.as_str(), share_pct, colour.as_str()],
         )?;
         Ok(Account {
             id: self.conn.last_insert_rowid(),
             name: name.to_owned(),
             kind,
             share_pct,
+            colour,
         })
     }
 
+    /// Saves a check-in; `batch` names the import it comes from, if any.
     pub fn add_check_in(
         &mut self,
         date: NaiveDate,
-        balances: &[(i64, Cents)],
+        batch: Option<i64>,
+        balances: &[AccountBalance],
         movements: &[Movement],
     ) -> Result<i64> {
+        self.daily_backup()?;
         let tx = self.conn.transaction()?;
-        tx.execute("INSERT INTO check_ins (date) VALUES (?1)", params![date])?;
-        let id = tx.last_insert_rowid();
-        for (account_id, cents) in balances {
-            tx.execute(
-                "INSERT INTO balances (check_in_id, account_id, cents) VALUES (?1, ?2, ?3)",
-                params![id, account_id, cents.0],
-            )?;
-        }
-        for m in movements {
-            tx.execute(
-                "INSERT INTO movements (check_in_id, account_id, kind, cents, counterpart_account_id)
-                 VALUES (?1, ?2, ?3, ?4, ?5)",
-                params![id, m.account_id, m.kind.as_str(), m.cents.0, m.counterpart_account_id],
-            )?;
-        }
+        let id = insert_check_in(&tx, date, batch, balances, movements)?;
         tx.commit()?;
         Ok(id)
     }
 
-    /// All recorded balances, in recording order.
-    pub fn balances(&self) -> Result<Vec<Balance>> {
+    /// Saves a history import as one batch of check-ins. Returns the batch id.
+    pub fn add_import(&mut self, name: &str, layout: &str, check_ins: &[NewCheckIn]) -> Result<i64> {
+        self.daily_backup()?;
+        let tx = self.conn.transaction()?;
+        tx.execute(
+            "INSERT INTO import_batches (imported_at, name, layout) VALUES (?1, ?2, ?3)",
+            params![chrono::Local::now().to_rfc3339(), name, layout],
+        )?;
+        let batch = tx.last_insert_rowid();
+        for c in check_ins {
+            insert_check_in(&tx, c.date, Some(batch), &c.balances, &c.movements)?;
+        }
+        tx.commit()?;
+        Ok(batch)
+    }
+
+    /// History imports, newest first.
+    pub fn imports(&self) -> Result<Vec<ImportBatch>> {
         let mut stmt = self.conn.prepare(
-            "SELECT b.account_id, c.date, b.cents FROM balances b
-             JOIN check_ins c ON c.id = b.check_in_id ORDER BY c.date, c.id",
+            "SELECT b.id, b.imported_at, b.name, b.layout, count(c.id) FROM import_batches b
+             LEFT JOIN check_ins c ON c.import_batch_id = b.id GROUP BY b.id ORDER BY b.id DESC",
         )?;
         stmt.query_map([], |r| {
-            Ok(Balance {
-                account_id: r.get(0)?,
-                date: r.get(1)?,
-                cents: Cents(r.get(2)?),
+            Ok(ImportBatch { id: r.get(0)?, imported_at: r.get(1)?, name: r.get(2)?, layout: r.get(3)?, check_ins: r.get(4)? })
+        })?
+        .collect()
+    }
+
+    /// Undoes an import: deletes its check-ins and the batch. Returns false if
+    /// there is no such import.
+    pub fn delete_import(&mut self, id: i64) -> Result<bool> {
+        self.daily_backup()?;
+        let tx = self.conn.transaction()?;
+        let owned = "SELECT id FROM check_ins WHERE import_batch_id = ?1";
+        tx.execute(&format!("DELETE FROM movements WHERE check_in_id IN ({owned})"), [id])?;
+        tx.execute(&format!("DELETE FROM balances WHERE check_in_id IN ({owned})"), [id])?;
+        tx.execute("DELETE FROM check_ins WHERE import_batch_id = ?1", [id])?;
+        let n = tx.execute("DELETE FROM import_batches WHERE id = ?1", [id])?;
+        tx.commit()?;
+        Ok(n == 1)
+    }
+
+    pub fn profile(&self) -> Result<Profile> {
+        self.conn.query_row("SELECT birth_year, province, first_fhsa_year FROM profile WHERE id = 1", [], |r| {
+            Ok(Profile { birth_year: r.get(0)?, province: r.get(1)?, first_fhsa_year: r.get(2)? })
+        })
+    }
+
+    pub fn set_profile(&self, p: &Profile) -> Result<()> {
+        self.daily_backup()?;
+        self.conn.execute(
+            "UPDATE profile SET birth_year = ?1, province = ?2, first_fhsa_year = ?3 WHERE id = 1",
+            params![p.birth_year, p.province, p.first_fhsa_year],
+        )?;
+        Ok(())
+    }
+
+    /// Room starting points, oldest first.
+    pub fn room_starts(&self) -> Result<Vec<RoomStart>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, pool, year, room_cents, unused_cents, lifetime_before_cents, unrecorded_contributions_cents,
+                    unrecorded_withdrawals_cents, source, entered_on FROM room_starts ORDER BY year, id",
+        )?;
+        stmt.query_map([], |r| {
+            let pool: String = r.get(1)?;
+            let source: String = r.get(8)?;
+            Ok(RoomStart {
+                id: r.get(0)?,
+                pool: Pool::parse(&pool).expect("known pool"),
+                year: r.get(2)?,
+                room: Cents(r.get(3)?),
+                unused: Cents(r.get(4)?),
+                lifetime_before: Cents(r.get(5)?),
+                unrecorded_contributions: Cents(r.get(6)?),
+                unrecorded_withdrawals: Cents(r.get(7)?),
+                source: match source.as_str() {
+                    "my_account" => RoomSource::MyAccount,
+                    "noa" => RoomSource::Noa,
+                    _ => RoomSource::Manual,
+                },
+                entered_on: r.get(9)?,
             })
         })?
         .collect()
+    }
+
+    pub fn add_room_start(&self, s: &RoomStart, entered_on: NaiveDate) -> Result<i64> {
+        self.daily_backup()?;
+        let source = match s.source {
+            RoomSource::MyAccount => "my_account",
+            RoomSource::Noa => "noa",
+            RoomSource::Manual => "manual",
+        };
+        self.conn.execute(
+            "INSERT INTO room_starts (pool, year, room_cents, unused_cents, lifetime_before_cents,
+                 unrecorded_contributions_cents, unrecorded_withdrawals_cents, source, entered_on)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            params![
+                s.pool.as_str(), s.year, s.room.0, s.unused.0, s.lifetime_before.0,
+                s.unrecorded_contributions.0, s.unrecorded_withdrawals.0, source, entered_on
+            ],
+        )?;
+        Ok(self.conn.last_insert_rowid())
+    }
+
+    pub fn delete_room_start(&self, id: i64) -> Result<bool> {
+        self.daily_backup()?;
+        Ok(self.conn.execute("DELETE FROM room_starts WHERE id = ?1", [id])? == 1)
+    }
+
+    /// Loan details by account.
+    pub fn loans(&self) -> Result<Vec<(i64, LoanDetails)>> {
+        let mut stmt = self.conn.prepare("SELECT account_id, rate_pct, payment_cents, frequency, compounding FROM loan_details ORDER BY account_id")?;
+        stmt.query_map([], |r| {
+            let (rate, frequency, compounding): (String, String, String) = (r.get(1)?, r.get(3)?, r.get(4)?);
+            Ok((
+                r.get(0)?,
+                LoanDetails {
+                    rate_pct: rate.parse().expect("decimal rate in database"),
+                    payment: Cents(r.get(2)?),
+                    frequency: Frequency::parse(&frequency).expect("known frequency"),
+                    compounding: Compounding::parse(&compounding).expect("known compounding"),
+                },
+            ))
+        })?
+        .collect()
+    }
+
+    pub fn set_loan(&self, account_id: i64, d: &LoanDetails) -> Result<()> {
+        self.daily_backup()?;
+        self.conn.execute(
+            "INSERT INTO loan_details (account_id, rate_pct, payment_cents, frequency, compounding) VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT (account_id) DO UPDATE SET rate_pct = ?2, payment_cents = ?3, frequency = ?4, compounding = ?5",
+            params![account_id, d.rate_pct.to_string(), d.payment.0, d.frequency.as_str(), d.compounding.as_str()],
+        )?;
+        Ok(())
+    }
+
+    /// Records a new account's opening balance: added to the latest check-in on
+    /// `date` if there is one, so setting up several accounts makes one check-in.
+    pub fn add_opening_balance(&mut self, account_id: i64, date: NaiveDate, cents: Cents) -> Result<()> {
+        self.daily_backup()?;
+        let tx = self.conn.transaction()?;
+        let existing: Option<i64> = tx
+            .query_row("SELECT max(id) FROM check_ins WHERE date = ?1", params![date], |r| r.get(0))?;
+        let check_in = match existing {
+            Some(id) => id,
+            None => {
+                tx.execute("INSERT INTO check_ins (date) VALUES (?1)", params![date])?;
+                tx.last_insert_rowid()
+            }
+        };
+        tx.execute(
+            "INSERT INTO balances (check_in_id, account_id, cents) VALUES (?1, ?2, ?3)",
+            params![check_in, account_id, cents.0],
+        )?;
+        tx.commit()
+    }
+
+    /// Changes an account's name, share and colour. Returns false if there is no such account.
+    pub fn update_account(&self, account: &Account) -> Result<bool> {
+        self.daily_backup()?;
+        let n = self.conn.execute(
+            "UPDATE accounts SET name = ?2, share_pct = ?3, colour = ?4 WHERE id = ?1",
+            params![account.id, account.name, account.share_pct, account.colour.as_str()],
+        )?;
+        Ok(n == 1)
+    }
+
+    /// Deletes a check-in with its balances and movements. Returns false if
+    /// there is no such check-in.
+    pub fn delete_check_in(&mut self, id: i64) -> Result<bool> {
+        self.daily_backup()?;
+        let tx = self.conn.transaction()?;
+        tx.execute("DELETE FROM movements WHERE check_in_id = ?1", [id])?;
+        tx.execute("DELETE FROM balances WHERE check_in_id = ?1", [id])?;
+        let n = tx.execute("DELETE FROM check_ins WHERE id = ?1", [id])?;
+        tx.commit()?;
+        Ok(n == 1)
+    }
+
+    /// All check-ins, oldest first.
+    pub fn check_ins(&self) -> Result<Vec<CheckIn>> {
+        let mut out: Vec<CheckIn> = self
+            .conn
+            .prepare("SELECT id, date, import_batch_id FROM check_ins ORDER BY date, id")?
+            .query_map([], |r| {
+                Ok(CheckIn { id: r.get(0)?, date: r.get(1)?, import_batch_id: r.get(2)?, balances: vec![], movements: vec![] })
+            })?
+            .collect::<Result<_>>()?;
+        let index: std::collections::HashMap<i64, usize> =
+            out.iter().enumerate().map(|(i, c)| (c.id, i)).collect();
+
+        let mut stmt = self
+            .conn
+            .prepare("SELECT check_in_id, account_id, cents, movements_recorded FROM balances ORDER BY account_id")?;
+        let rows = stmt.query_map([], |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                AccountBalance { account_id: r.get(1)?, cents: Cents(r.get(2)?), movements_recorded: r.get(3)? },
+            ))
+        })?;
+        for row in rows {
+            let (c, b) = row?;
+            out[index[&c]].balances.push(b);
+        }
+
+        let mut stmt = self.conn.prepare(
+            "SELECT check_in_id, account_id, kind, cents, counterpart_account_id, employer FROM movements ORDER BY id",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            let kind: String = r.get(2)?;
+            Ok((
+                r.get::<_, i64>(0)?,
+                Movement {
+                    account_id: r.get(1)?,
+                    kind: MovementKind::parse(&kind).expect("unknown movement kind in database"),
+                    cents: Cents(r.get(3)?),
+                    counterpart_account_id: r.get(4)?,
+                    employer: r.get(5)?,
+                },
+            ))
+        })?;
+        for row in rows {
+            let (c, m) = row?;
+            out[index[&c]].movements.push(m);
+        }
+        Ok(out)
+    }
+
+    /// Backs up before the first change of each day, so a server left running
+    /// keeps a daily copy (on top of the backup on every start).
+    fn daily_backup(&self) -> Result<()> {
+        let today = chrono::Local::now().date_naive();
+        if self.last_backup().is_some_and(|t| t.date_naive() == today) {
+            return Ok(());
+        }
+        backup(&self.conn, &self.backups_dir).map_err(|e| {
+            rusqlite::Error::SqliteFailure(rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_IOERR), Some(format!("Backup failed: {e}")))
+        })
+    }
+
+    /// When the newest backup was written.
+    pub fn last_backup(&self) -> Option<chrono::DateTime<chrono::Local>> {
+        backup_files(&self.backups_dir).ok()?.last().and_then(|p| p.metadata().ok()?.modified().ok()).map(Into::into)
     }
 }
 
@@ -155,17 +403,8 @@ fn backup(conn: &Connection, dir: &Path) -> std::result::Result<(), String> {
     conn.execute("VACUUM INTO ?1", params![path.to_string_lossy()])
         .map_err(|e| e.to_string())?;
 
-    // Names sort by time; keep the newest.
-    let mut old: Vec<PathBuf> = fs::read_dir(dir)
-        .map_err(|e| e.to_string())?
-        .filter_map(|e| e.ok().map(|e| e.path()))
-        .filter(|p| {
-            p.file_name()
-                .and_then(|n| n.to_str())
-                .is_some_and(|n| n.starts_with("snowbank-") && n.ends_with(".sqlite"))
-        })
-        .collect();
-    old.sort();
+    // Keep the newest.
+    let mut old = backup_files(dir).map_err(|e| e.to_string())?;
     old.truncate(old.len().saturating_sub(KEEP_BACKUPS));
     for p in old {
         fs::remove_file(p).map_err(|e| e.to_string())?;
@@ -199,4 +438,43 @@ fn sync_warning(data_dir: &Path) -> Option<String> {
         dir.display(),
         hit.display()
     ))
+}
+
+fn insert_check_in(
+    tx: &rusqlite::Transaction,
+    date: NaiveDate,
+    batch: Option<i64>,
+    balances: &[AccountBalance],
+    movements: &[Movement],
+) -> Result<i64> {
+    tx.execute("INSERT INTO check_ins (date, import_batch_id) VALUES (?1, ?2)", params![date, batch])?;
+    let id = tx.last_insert_rowid();
+    for b in balances {
+        tx.execute(
+            "INSERT INTO balances (check_in_id, account_id, cents, movements_recorded) VALUES (?1, ?2, ?3, ?4)",
+            params![id, b.account_id, b.cents.0, b.movements_recorded],
+        )?;
+    }
+    for m in movements {
+        tx.execute(
+            "INSERT INTO movements (check_in_id, account_id, kind, cents, counterpart_account_id, employer)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![id, m.account_id, m.kind.as_str(), m.cents.0, m.counterpart_account_id, m.employer],
+        )?;
+    }
+    Ok(id)
+}
+
+/// Backup files, oldest first (their names sort by time).
+fn backup_files(dir: &Path) -> std::io::Result<Vec<PathBuf>> {
+    let mut files: Vec<PathBuf> = fs::read_dir(dir)?
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| {
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.starts_with("snowbank-") && n.ends_with(".sqlite"))
+        })
+        .collect();
+    files.sort();
+    Ok(files)
 }

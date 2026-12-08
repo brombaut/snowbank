@@ -1,0 +1,202 @@
+//! History import: the wide and long CSV layouts documented in docs/IMPORT.md.
+
+use chrono::NaiveDate;
+use engine::{Account, AccountBalance, Cents, Movement, MovementKind, NewCheckIn};
+use std::collections::BTreeMap;
+
+/// A parsed check-in with the file row it starts on, for error messages.
+pub type Parsed = Vec<(usize, NewCheckIn)>;
+
+/// "1,234.56", "$1,234.56", "-12", "(12.00)" -> cents. None if not an amount.
+fn parse_amount(s: &str) -> Option<Cents> {
+    let s: String = s.chars().filter(|c| !matches!(c, ' ' | ',' | '$')).collect();
+    let (neg, s) = match s.strip_prefix('(').and_then(|s| s.strip_suffix(')')) {
+        Some(inner) => (true, inner.to_owned()),
+        None => match s.strip_prefix('-') {
+            Some(rest) => (true, rest.to_owned()),
+            None => (false, s),
+        },
+    };
+    let (whole, frac) = s.split_once('.').unwrap_or((&s, ""));
+    if whole.is_empty() || !whole.bytes().all(|b| b.is_ascii_digit()) || frac.len() > 2 || !frac.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let cents = whole.parse::<i64>().ok()?.checked_mul(100)? + format!("{frac:0<2}").parse::<i64>().ok()?;
+    Some(Cents(if neg { -cents } else { cents }))
+}
+
+fn parse_date(row: usize, s: &str) -> Result<NaiveDate, String> {
+    NaiveDate::parse_from_str(s, "%Y-%m-%d").map_err(|_| format!("Row {row}: “{s}” is not a date (use YYYY-MM-DD)."))
+}
+
+fn find<'a>(accounts: &'a [Account], name: &str) -> Option<&'a Account> {
+    accounts.iter().find(|a| a.name.eq_ignore_ascii_case(name.trim()))
+}
+
+fn reader(text: &str) -> csv::Reader<&[u8]> {
+    csv::ReaderBuilder::new().trim(csv::Trim::All).from_reader(text.as_bytes())
+}
+
+fn unknown_accounts(names: &[String]) -> String {
+    format!(
+        "These columns don't match an account: {}. Add the accounts first, or rename the columns to match.",
+        names.join(", ")
+    )
+}
+
+/// Wide: a `date` column, then one column per account headed by its name, with
+/// optional `<name> [in]` and `<name> [out]` columns for money in and out.
+pub fn wide(text: &str, accounts: &[Account]) -> Result<Parsed, String> {
+    #[derive(Clone, Copy, PartialEq)]
+    enum Role {
+        Balance,
+        In,
+        Out,
+    }
+    let mut rdr = reader(text);
+    let headers = rdr.headers().map_err(|e| e.to_string())?.clone();
+    if !headers.get(0).is_some_and(|h| h.eq_ignore_ascii_case("date")) {
+        return Err("The first column must be headed “date”.".into());
+    }
+
+    let mut columns: Vec<(&Account, Role)> = vec![];
+    let mut unknown = vec![];
+    for h in headers.iter().skip(1) {
+        let (name, role) = if let Some(n) = h.strip_suffix("[in]") {
+            (n.trim(), Role::In)
+        } else if let Some(n) = h.strip_suffix("[out]") {
+            (n.trim(), Role::Out)
+        } else {
+            (h, Role::Balance)
+        };
+        let Some(account) = find(accounts, name) else {
+            unknown.push(name.to_owned());
+            continue;
+        };
+        if columns.iter().any(|(a, r)| a.id == account.id && *r == role) {
+            return Err(format!("“{h}” appears twice in the header."));
+        }
+        if role != Role::Balance && !account.kind.tracks_movements() {
+            return Err(format!(
+                "Money in and out columns are only for investment, registered and property accounts; {} isn't one.",
+                account.name
+            ));
+        }
+        columns.push((account, role));
+    }
+    if !unknown.is_empty() {
+        return Err(unknown_accounts(&unknown));
+    }
+    for (a, role) in &columns {
+        if *role != Role::Balance && !columns.iter().any(|(b, r)| b.id == a.id && *r == Role::Balance) {
+            return Err(format!("“{}” has money in or out columns but no balance column.", a.name));
+        }
+    }
+    // Accounts with an in or out column have money in/out data on every row.
+    let has_movements = |a: &Account| columns.iter().any(|(b, r)| b.id == a.id && *r != Role::Balance);
+
+    let mut out: Parsed = vec![];
+    for (i, record) in rdr.records().enumerate() {
+        let row = i + 2; // the header is row 1
+        let record = record.map_err(|e| format!("Row {row}: {e}"))?;
+        let date = parse_date(row, record.get(0).unwrap_or(""))?;
+        if out.iter().any(|(_, c)| c.date == date) {
+            return Err(format!("Row {row}: {date} appears twice; each date is one row."));
+        }
+        let mut c = NewCheckIn { date, balances: vec![], movements: vec![] };
+        for ((account, role), cell) in columns.iter().zip(record.iter().skip(1)) {
+            if cell.is_empty() {
+                continue;
+            }
+            let cents = parse_amount(cell)
+                .ok_or_else(|| format!("Row {row}, column “{}”: “{cell}” is not an amount.", account.name))?;
+            match role {
+                Role::Balance => c.balances.push(AccountBalance {
+                    account_id: account.id,
+                    cents,
+                    movements_recorded: !account.kind.tracks_movements() || has_movements(account),
+                }),
+                Role::In | Role::Out if cents.0 < 0 => {
+                    return Err(format!("Row {row}: money in and out for {} must be positive.", account.name));
+                }
+                Role::In | Role::Out if cents.0 == 0 => {}
+                Role::In | Role::Out => c.movements.push(Movement {
+                    account_id: account.id,
+                    kind: if *role == Role::In { MovementKind::Contribution } else { MovementKind::Withdrawal },
+                    cents,
+                    counterpart_account_id: None,
+                    employer: false,
+                }),
+            }
+        }
+        if let Some(m) = c.movements.iter().find(|m| !c.balances.iter().any(|b| b.account_id == m.account_id)) {
+            let name = &accounts.iter().find(|a| a.id == m.account_id).expect("known").name;
+            return Err(format!("Row {row}: {name} has money in or out but no balance."));
+        }
+        if !c.balances.is_empty() {
+            out.push((row, c));
+        }
+    }
+    out.sort_by_key(|(_, c)| c.date);
+    Ok(out)
+}
+
+/// Long: one record per row, with columns `date`, `account`, `record`
+/// (balance, contribution, withdrawal, transfer_in, transfer_out), `amount`,
+/// and an optional `counterpart` (the other account of a transfer).
+pub fn long(text: &str, accounts: &[Account]) -> Result<Parsed, String> {
+    let mut rdr = reader(text);
+    let headers = rdr.headers().map_err(|e| e.to_string())?.clone();
+    let col = |name: &str| headers.iter().position(|h| h.eq_ignore_ascii_case(name));
+    let (Some(date_col), Some(account_col), Some(record_col), Some(amount_col)) =
+        (col("date"), col("account"), col("record"), col("amount"))
+    else {
+        return Err("The header must have the columns date, account, record and amount.".into());
+    };
+    let counterpart_col = col("counterpart");
+
+    let mut by_date: BTreeMap<NaiveDate, (usize, NewCheckIn)> = BTreeMap::new();
+    let mut unknown: Vec<String> = vec![];
+    for (i, record) in rdr.records().enumerate() {
+        let row = i + 2;
+        let record = record.map_err(|e| format!("Row {row}: {e}"))?;
+        let get = |c: usize| record.get(c).unwrap_or("");
+        let date = parse_date(row, get(date_col))?;
+        let Some(account) = find(accounts, get(account_col)) else {
+            if !unknown.contains(&get(account_col).to_owned()) {
+                unknown.push(get(account_col).to_owned());
+            }
+            continue;
+        };
+        let amount = get(amount_col);
+        let cents = parse_amount(amount).ok_or_else(|| format!("Row {row}: “{amount}” is not an amount."))?;
+        let c = &mut by_date.entry(date).or_insert_with(|| (row, NewCheckIn { date, balances: vec![], movements: vec![] })).1;
+        let record_kind = get(record_col).to_ascii_lowercase();
+        if record_kind == "balance" {
+            if c.balances.iter().any(|b| b.account_id == account.id) {
+                return Err(format!("Row {row}: {} already has a balance on {date}.", account.name));
+            }
+            c.balances.push(AccountBalance { account_id: account.id, cents, movements_recorded: true });
+            continue;
+        }
+        // An employer contribution is a contribution made by the employer.
+        let employer = record_kind == "employer_contribution";
+        let record_kind = if employer { "contribution".to_owned() } else { record_kind };
+        let Some(kind) = MovementKind::parse(&record_kind) else {
+            return Err(format!(
+                "Row {row}: “{}” is not a record type (balance, contribution, employer_contribution, withdrawal, transfer_in, transfer_out).",
+                get(record_col)
+            ));
+        };
+        let counterpart = counterpart_col.map(get).filter(|s| !s.is_empty());
+        let counterpart_account_id = match counterpart {
+            Some(name) => Some(find(accounts, name).ok_or_else(|| unknown_accounts(&[name.to_owned()]))?.id),
+            None => None,
+        };
+        c.movements.push(Movement { account_id: account.id, kind, cents, counterpart_account_id, employer });
+    }
+    if !unknown.is_empty() {
+        return Err(unknown_accounts(&unknown));
+    }
+    Ok(by_date.into_values().collect())
+}

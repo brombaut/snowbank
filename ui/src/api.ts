@@ -4,11 +4,39 @@ import type { components } from './schema';
 type S = components['schemas'];
 export type AccountKind = S['AccountKind'];
 export type Account = S['Account'];
+export type AccountColour = S['AccountColour'];
 export type NetWorth = S['NetWorth'];
 export type Flag = S['Flag'];
 export type NewCheckIn = S['NewCheckIn'];
+export type CheckIn = S['CheckIn'];
+export type ChangeReport = S['ChangeReport'];
+export type Status = S['Status'];
+export type CheckInResult = S['CheckInResult'];
+export type ImportResult = S['ImportResult'];
+export type ImportBatch = S['ImportBatch'];
+export type HistoryPoint = S['HistoryPoint'];
+export type Pace = S['Pace'];
+export type RoomReport = S['RoomReport'];
+export type Statement = S['Statement'];
+export type RoomStart = S['RoomStart'];
+export type Pool = S['Pool'];
+export type Profile = S['Profile'];
+export type Payoff = S['Payoff'];
+export type LoanDetails = S['LoanDetails'];
+export type AssetMix = S['AssetMix'];
 
-export const kinds: AccountKind[] = ['tfsa', 'rrsp', 'fhsa', 'non_registered', 'cash', 'credit_card', 'loan'];
+// A record, so the compiler flags any account kind missing here. Order is display order.
+const kindOrder: Record<AccountKind, true> = {
+  cash: true, tfsa: true, rrsp: true, fhsa: true, non_registered: true, property: true, credit_card: true, loan: true,
+};
+export const kinds = Object.keys(kindOrder) as AccountKind[];
+
+// Same order as the server's: a new account takes the first one not in use.
+const colourOrder: Record<AccountColour, true> = {
+  teal: true, amber: true, violet: true, green: true, rose: true, blue: true, ochre: true, jade: true, rust: true, plum: true,
+};
+export const colours = Object.keys(colourOrder) as AccountColour[];
+export const nextColour = (used: AccountColour[]) => colours.find((c) => !used.includes(c)) ?? colours[used.length % colours.length];
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(path, {
@@ -22,12 +50,39 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
     try { msg = JSON.parse(text).error ?? text; } catch { /* plain-text error */ }
     throw new Error(msg);
   }
-  return JSON.parse(text) as T;
+  return (text ? JSON.parse(text) : undefined) as T;
 }
 
 export const getStatus = () => call<S['Status']>('GET', '/api/status');
 export const getNetWorth = () => call<NetWorth>('GET', '/api/net-worth');
+export const getChange = () => call<ChangeReport>('GET', '/api/change');
+export const getCheckIns = () => call<CheckIn[]>('GET', '/api/check-ins');
 export const addAccount = (body: S['NewAccount']) => call<Account>('POST', '/api/accounts', body);
+export const updateAccount = (id: number, body: S['AccountChanges']) =>
+  call<Account>('PATCH', `/api/accounts/${id}`, body);
 export const addCheckIn = (body: NewCheckIn) => call<S['CheckInResult']>('POST', '/api/check-ins', body);
 export const previewCheckIn = (body: NewCheckIn) =>
   call<S['CheckInResult']>('POST', '/api/check-ins?preview=true', body);
+export const getHistory = (months = 24) => call<HistoryPoint[]>('GET', `/api/history?months=${months}`);
+export function getPace(o: Record<string, string | number | undefined> = {}) {
+  const q = new URLSearchParams(Object.entries(o).filter(([, v]) => v !== undefined && v !== '').map(([k, v]) => [k, String(v)]));
+  return call<Pace>('GET', `/api/pace?${q}`);
+}
+export const getRoom = () => call<RoomReport>('GET', '/api/room');
+export const addRoomStart = (body: Omit<RoomStart, 'id'>) =>
+  call<S['RoomStartResult']>('POST', '/api/room-starts', body);
+export const getProfile = () => call<Profile>('GET', '/api/profile');
+export const putProfile = (body: Profile) => call<Profile>('PUT', '/api/profile', body);
+export const getLoans = () => call<Payoff[]>('GET', '/api/loans');
+export const setLoan = (id: number, body: LoanDetails) => call<LoanDetails>('PUT', `/api/accounts/${id}/loan`, body);
+export const setDataFolder = (path: string) => call<Status>('PUT', '/api/data-folder', { path });
+export const getImports = () => call<ImportBatch[]>('GET', '/api/imports');
+export async function importHistory(layout: 'wide' | 'long', name: string, csv: string, preview: boolean): Promise<ImportResult> {
+  const q = new URLSearchParams({ layout, name, preview: String(preview) });
+  const res = await fetch(`/api/imports?${q}`, { method: 'POST', headers: { 'content-type': 'text/csv' }, body: csv });
+  const body = await res.json();
+  if (!res.ok) throw new Error(body.error);
+  return body;
+}
+export const deleteImport = (id: number) => call<void>('DELETE', `/api/imports/${id}`);
+export const deleteCheckIn = (id: number) => call<void>('DELETE', `/api/check-ins/${id}`);

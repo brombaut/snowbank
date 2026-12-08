@@ -17,16 +17,25 @@
 .is-pencil.u{text-decoration:underline dotted;text-underline-offset:3px}
 /* app shell */
 .cfp-app{display:grid;grid-template-columns:208px 1fr;min-height:100%}
-.cfp-side{background:var(--band);border-right:1px solid var(--rule);padding:var(--space-6) 0;display:flex;flex-direction:column;gap:2px}
+.cfp-side{background:var(--ice-deep);color:var(--on-ice);padding:var(--space-6) 0;display:flex;flex-direction:column;gap:2px}
 .cfp-mark{display:flex;align-items:center;gap:10px;padding:0 var(--space-4) var(--space-6);font-family:var(--font-serif);font-size:19px;font-weight:600;line-height:24px;letter-spacing:-.01em}
 /* the logo: three drift layers on a ground line */
 .cfp-logo{width:24px;height:24px;flex:none}
 .cfp-logo path{stroke:var(--sheet);stroke-width:3;stroke-linejoin:round}
 .cfp-logo .l1{fill:var(--ice-pale)}.cfp-logo .l2{fill:var(--ice-mid)}.cfp-logo .l3{fill:var(--ice)}
 .cfp-logo line{stroke:var(--ink);stroke-width:2}
-.cfp-nav{display:flex;align-items:center;gap:var(--space-3);padding:7px var(--space-4);color:var(--ink-2);text-decoration:none;border-left:2px solid transparent}
-.cfp-nav.on{background:var(--ice-tint);color:var(--ink);border-left-color:var(--ice);font-weight:600}
-.cfp-side .foot{margin-top:auto;padding:var(--space-4);border-top:1px solid var(--rule)}
+.cfp-nav{display:flex;align-items:center;gap:var(--space-3);margin:0 var(--space-2);padding:7px var(--space-3);border-radius:var(--radius-1);color:rgb(255 255 255 / .78);text-decoration:none}
+.cfp-nav.on{background:rgb(255 255 255 / .14);color:var(--on-ice);font-weight:600}
+.cfp-side .foot{margin-top:auto;padding:var(--space-4);border-top:1px solid rgb(255 255 255 / .16)}
+.cfp-meta{display:flex;flex-wrap:wrap;gap:var(--space-2);margin:var(--space-2) 0 0}
+.cfp-meta>div{display:flex;align-items:stretch;border:1px solid var(--rule-strong);border-radius:var(--radius-1);overflow:hidden}
+.cfp-meta dt{display:flex;align-items:center;padding:2px var(--space-2);background:var(--band);border-right:1px solid var(--rule-strong);font-size:10px;line-height:16px;font-weight:600;letter-spacing:.07em;text-transform:uppercase;color:var(--ink-3)}
+.cfp-meta dd{display:flex;align-items:center;margin:0;padding:2px var(--space-2);background:var(--sheet);font:500 13px/18px var(--font-mono);color:var(--ink)}
+.cfp-side .cfp-label,.cfp-side .cfp-caption{color:rgb(255 255 255 / .7)}
+/* the logo on the dark sidebar: gaps in the sidebar colour, lighter layers */
+.cfp-side .cfp-logo path{stroke:var(--ice-deep)}
+.cfp-side .cfp-logo .l1{fill:var(--sheet)}.cfp-side .cfp-logo .l2{fill:var(--ice-pale)}.cfp-side .cfp-logo .l3{fill:var(--ice-mid)}
+.cfp-side .cfp-logo line{stroke:var(--on-ice)}
 .cfp-main{padding:var(--space-8);display:flex;flex-direction:column;gap:var(--space-6);min-width:0}
 .cfp-pagehead{display:flex;align-items:flex-end;justify-content:space-between;gap:var(--space-6);padding-bottom:var(--space-4);border-bottom:1px solid var(--rule-strong)}
 /* panels */
@@ -75,9 +84,9 @@
 .cfp-btn.quiet:hover{background:var(--ice-tint)}
 .cfp-btn:disabled,.cfp-btn.primary:disabled,.cfp-btn[aria-disabled="true"]{background:var(--band);border-color:var(--rule-strong);color:var(--ink-3);cursor:not-allowed}
 .cfp-input:disabled{background:var(--band);color:var(--ink-3);cursor:not-allowed}
-.cfp-nav:hover{background:var(--paper);color:var(--ink)}
-.cfp a:focus-visible,.cfp-nav:focus-visible,.cfp-sheet td:focus-visible{outline:2px solid var(--ice);outline-offset:-2px}
-.cfp-kbd{font-family:var(--font-mono);font-size:10px;padding:1px 4px;border:1px solid currentColor;border-radius:var(--radius-1);opacity:.75;font-weight:400}
+.cfp-nav:hover{background:rgb(255 255 255 / .08);color:var(--on-ice)}
+.cfp-nav:focus-visible{outline:2px solid var(--ice-pale);outline-offset:-2px}
+.cfp a:focus-visible,.cfp-sheet td:focus-visible{outline:2px solid var(--ice);outline-offset:-2px}
 .cfp-field{display:flex;flex-direction:column;gap:var(--space-1)}
 .cfp-input{height:32px;border:1px solid var(--ink-3);border-radius:var(--radius-1);background:var(--sheet);padding:0 var(--space-3);font:13px/20px var(--font-sans);color:var(--ink)}
 .cfp-input.num{font-family:var(--font-mono);text-align:right}

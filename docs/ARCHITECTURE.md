@@ -107,10 +107,10 @@ calculated by the engine on each request; Alpha has no cached totals.
 | Stored (recorded facts) | Calculated per request |
 |---|---|
 | Profile (birth year, province, first-FHSA year, …) | Net worth, assets vs. liabilities |
-| Accounts (type, ownership share, opening date) | Change since last check-in, contributions vs. growth |
+| Accounts (type, ownership share), loan details | Change since last check-in, contributions vs. growth, payoff date |
 | Check-ins: a date and balances for the accounts touched | Contribution room per pool |
 | Money movements in a check-in: contribution, withdrawal, or direct transfer (with the other account) | Savings pace, 12-month average |
-| Room confirmations (Notice of Assessment) | Flags (large jump, withdraw-and-redeposit) |
+| Room starting points copied from CRA (My Account or Notice of Assessment) | Flags (large jump, withdraw-and-redeposit, over-contribution) |
 | Import batches (each record notes its batch) | Projected values |
 
 **Check-ins are partial.** A check-in records only the accounts the user
@@ -122,23 +122,36 @@ then.
 
 ### Yearly figures
 
-Limits and amounts for each year (TFSA limit, RRSP maximum, FHSA amounts,
-indexation; later tax brackets and benefits) ship **inside the app** as
-one data file per year, never in the user's folder. Each figure is marked
-official or estimated; estimated figures are shown in pencil. A new
-year's figures arrive with an app update.
+Limits and amounts for each year ship **inside the app** as data files in
+`crates/engine/data/`, never in the user's folder, and each file names its
+source:
+
+- `limits.json`: CRA's TFSA and RRSP dollar limits by year, and the FHSA
+  amounts. A year CRA hasn't published is estimated from the latest one.
+- `assumptions-<year>.json`: the Projection Assumption Guidelines for
+  that year (inflation, returns by asset class).
+- Later: tax brackets and benefits.
+
+Each figure is official or estimated; estimated figures are shown in
+pencil. A new year's figures arrive with an app update.
+
+The schema, backups, restore and export are described for users and
+agents in [`DATA.md`](DATA.md).
 
 ## Running it
 
 - **One process.** Run it by hand or as a systemd user service.
-- The data folder path is a setting with a sensible per-user default.
+- The data folder is `SNOWBANK_DATA` if set, else the folder chosen in
+  the app (remembered in `~/.config/snowbank/config.json`), else
+  `~/.local/share/snowbank`.
 - **Lock:** a lock file in the data folder stops a second server opening
   it.
 - **Format versions:** the SQLite file stores its schema version. On
   start, an older file is backed up, then numbered migrations run in
   order. A file newer than the app refuses to open, with a clear message.
-- **Backups:** a copy on every start and before every migration, into the
-  backups folder, keeping the most recent 20. Restore in Alpha: stop the
+- **Backups:** a copy on every start (which covers migrations) and before
+  the first change of each day, into the backups folder, keeping the most
+  recent 20. Restore in Alpha: stop the
   server and copy a backup into place.
 
 ## Translation
@@ -202,7 +215,10 @@ Models have seen far more Svelte 4 than Svelte 5, so:
   (`svelte.dev/docs/ai`).
 
 Styling is `docs/design/bundle.css`, with its CSS variables generated
-from `docs/design/tokens.json`.
+from `docs/design/tokens.json`. Screens follow the mocks in
+`docs/design/screens/`. Charts use Observable Plot, styled with the same
+tokens (`ui/src/lib/chartStyle.ts`): minimal marks, hairline grid, mono
+axis labels.
 
 ## Not in Alpha
 

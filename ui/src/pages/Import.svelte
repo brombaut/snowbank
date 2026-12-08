@@ -1,0 +1,177 @@
+<script lang="ts">
+  import { deleteImport, importHistory, type ImportResult } from '../api';
+  import { data, run } from '../data.svelte';
+  import { formatDate, formatWhen, t } from '../i18n';
+  import Tri from '../lib/Tri.svelte';
+
+  let layout = $state<'wide' | 'long'>('wide');
+  let file = $state<{ name: string; text: string } | null>(null);
+  let preview = $state<ImportResult | null>(null);
+  let done = $state('');
+  let confirmUndo = $state<number | null>(null);
+
+  const examples = {
+    wide: 'date,TFSA,TFSA [in],TFSA [out],Chequing,Visa',
+    long: 'date,account,record,amount,counterpart',
+  };
+
+  async function choose(e: Event) {
+    const f = (e.currentTarget as HTMLInputElement).files?.[0];
+    [preview, done] = [null, ''];
+    file = f ? { name: f.name, text: await f.text() } : null;
+  }
+
+  function check() {
+    if (!file) return;
+    const { name, text } = file;
+    preview = null;
+    run(async () => {
+      preview = await importHistory(layout, name, text, true);
+      return false;
+    });
+  }
+
+  function save() {
+    const { name, text } = file!;
+    run(async () => {
+      const r = await importHistory(layout, name, text, false);
+      done = t('import.done', { name, check_ins: r.check_ins });
+      [file, preview] = [null, null];
+    });
+  }
+</script>
+
+<header class="cfp-pagehead">
+  <div>
+    <h1 class="cfp-display">{t('import.title')}</h1>
+  </div>
+</header>
+
+<section class="cfp-panel">
+  <div class="cfp-pad form">
+    <fieldset class="cfp-field">
+      <legend class="cfp-label">{t('import.layout')}</legend>
+      {#each ['wide', 'long'] as const as l (l)}
+        <label class="choice">
+          <input type="radio" name="layout" value={l} bind:group={layout} onchange={() => (preview = null)} />
+          <span>{t(`import.${l}`)}</span>
+        </label>
+      {/each}
+      <p class="cfp-caption">{t('import.example')}: <code>{examples[layout]}</code> · {t('import.docs')}</p>
+    </fieldset>
+    <label class="cfp-field">
+      <span class="cfp-label">{t('import.file')}</span>
+      <input type="file" accept=".csv,text/csv" onchange={choose} />
+    </label>
+    <div class="actions">
+      <button class="cfp-btn" type="button" disabled={!file} onclick={check}>{t('import.preview')}</button>
+      <button class="cfp-btn primary" type="button" disabled={!preview} onclick={save}>{t('import.save')}</button>
+    </div>
+  </div>
+  {#if preview}
+    <div class="cfp-pad notes">
+      <p>
+        {t('import.result', {
+          check_ins: preview.check_ins,
+          from: formatDate(preview.from!),
+          to: formatDate(preview.to!),
+          balances: preview.balances,
+          movements: preview.movements,
+        })}
+      </p>
+      {#each preview.flags as f (f.message)}
+        <div class="cfp-note caution" role="status"><Tri /><p>{f.message}</p></div>
+      {/each}
+    </div>
+  {/if}
+  {#if done}<div class="cfp-pad"><p>{done}</p></div>{/if}
+</section>
+
+<section class="cfp-panel">
+  <header><h2 class="cfp-heading">{t('export.title')}</h2></header>
+  <div class="cfp-pad export">
+    <a class="cfp-btn" href="/api/export/records.csv" download>{t('export.csv')}</a>
+    <span class="cfp-caption">{t('export.csv_caption')}</span>
+  </div>
+  <div class="cfp-pad export">
+    <a class="cfp-btn" href="/api/export" download>{t('export.json')}</a>
+    <span class="cfp-caption">{t('export.json_caption')}</span>
+  </div>
+</section>
+
+{#if data.imports.length}
+  <section class="cfp-panel sheet">
+    <header><h2 class="cfp-heading">{t('import.past')}</h2></header>
+    <table class="cfp-sheet">
+      <thead>
+        <tr class="hdr">
+          <th>{t('import.col.name')}</th><th>{t('import.col.when')}</th><th class="r">{t('import.col.check_ins')}</th><th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {#each data.imports as i (i.id)}
+          <tr class:err={confirmUndo === i.id}>
+            {#if confirmUndo === i.id}
+              <td colspan="3">{t('import.undo_confirm', { name: i.name, check_ins: i.check_ins })}</td>
+              <td class="r">
+                <button class="cfp-btn" type="button" onclick={() => run(() => deleteImport(i.id)).then(() => (confirmUndo = null))}>
+                  {t('import.undo_yes')}
+                </button>
+                <button class="cfp-btn quiet" type="button" onclick={() => (confirmUndo = null)}>{t('check_in.cancel')}</button>
+              </td>
+            {:else}
+              <td class="mono">{i.name}</td>
+              <td class="cfp-caption">{formatWhen(i.imported_at)}</td>
+              <td class="r cfp-num">{i.check_ins}</td>
+              <td class="r"><button class="cfp-btn quiet" type="button" onclick={() => (confirmUndo = i.id)}>{t('import.undo')}</button></td>
+            {/if}
+          </tr>
+        {/each}
+      </tbody>
+    </table>
+  </section>
+{/if}
+
+<style>
+  .form {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+  }
+  fieldset {
+    border: 0;
+    margin: 0;
+    padding: 0;
+  }
+  .choice {
+    display: flex;
+    gap: var(--space-2);
+    align-items: center;
+  }
+  code,
+  .mono {
+    font-family: var(--font-mono);
+    font-size: 12px;
+  }
+  .actions {
+    display: flex;
+    gap: var(--space-2);
+  }
+  .notes {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    border-top: 1px solid var(--rule);
+  }
+  .sheet {
+    overflow: hidden;
+  }
+  .export + .export {
+    padding-top: 0;
+  }
+  .export {
+    display: flex;
+    gap: var(--space-4);
+    align-items: center;
+  }
+</style>

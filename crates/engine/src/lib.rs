@@ -1,5 +1,9 @@
 //! Pure calculations: facts in, results out. No I/O.
 
+pub mod pace;
+pub mod room;
+pub mod loans;
+
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 use std::ops::{Add, Sub};
@@ -64,17 +68,20 @@ pub enum AccountKind {
     Fhsa,
     NonRegistered,
     Cash,
+    /// A home or other property, at its estimated value.
+    Property,
     CreditCard,
     Loan,
 }
 
 impl AccountKind {
-    pub const ALL: [AccountKind; 7] = [
+    pub const ALL: [AccountKind; 8] = [
         AccountKind::Tfsa,
         AccountKind::Rrsp,
         AccountKind::Fhsa,
         AccountKind::NonRegistered,
         AccountKind::Cash,
+        AccountKind::Property,
         AccountKind::CreditCard,
         AccountKind::Loan,
     ];
@@ -87,6 +94,7 @@ impl AccountKind {
             AccountKind::Fhsa => "fhsa",
             AccountKind::NonRegistered => "non_registered",
             AccountKind::Cash => "cash",
+            AccountKind::Property => "property",
             AccountKind::CreditCard => "credit_card",
             AccountKind::Loan => "loan",
         }
@@ -96,11 +104,13 @@ impl AccountKind {
         AccountKind::ALL.into_iter().find(|k| k.as_str() == s)
     }
 
-    /// Investment and registered accounts: money in and out is recorded at
-    /// check-in, so growth can be told apart from contributions.
+    /// Investment, registered and property accounts: money in and out is
+    /// recorded at check-in, so growth can be told apart from contributions.
+    /// For property, a value change is growth unless entered as money put in
+    /// (a renovation).
     pub fn tracks_movements(self) -> bool {
         match self {
-            AccountKind::Tfsa | AccountKind::Rrsp | AccountKind::Fhsa | AccountKind::NonRegistered => true,
+            AccountKind::Tfsa | AccountKind::Rrsp | AccountKind::Fhsa | AccountKind::NonRegistered | AccountKind::Property => true,
             AccountKind::Cash | AccountKind::CreditCard | AccountKind::Loan => false,
         }
     }
@@ -113,7 +123,8 @@ impl AccountKind {
             | AccountKind::Rrsp
             | AccountKind::Fhsa
             | AccountKind::NonRegistered
-            | AccountKind::Cash => false,
+            | AccountKind::Cash
+            | AccountKind::Property => false,
         }
     }
 }
@@ -125,6 +136,68 @@ pub struct Account {
     pub kind: AccountKind,
     /// The user's share in percent: 100 unless the account is joint.
     pub share_pct: u8,
+    pub colour: AccountColour,
+}
+
+/// The colour that marks an account. The values are design tokens
+/// (`account-<name>` in docs/design/tokens.json).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum AccountColour {
+    Teal,
+    Amber,
+    Violet,
+    Green,
+    Rose,
+    Blue,
+    Ochre,
+    Jade,
+    Rust,
+    Plum,
+}
+
+impl AccountColour {
+    pub const ALL: [AccountColour; 10] = [
+        AccountColour::Teal,
+        AccountColour::Amber,
+        AccountColour::Violet,
+        AccountColour::Green,
+        AccountColour::Rose,
+        AccountColour::Blue,
+        AccountColour::Ochre,
+        AccountColour::Jade,
+        AccountColour::Rust,
+        AccountColour::Plum,
+    ];
+
+    /// Stable name, used in the API and the database.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            AccountColour::Teal => "teal",
+            AccountColour::Amber => "amber",
+            AccountColour::Violet => "violet",
+            AccountColour::Green => "green",
+            AccountColour::Rose => "rose",
+            AccountColour::Blue => "blue",
+            AccountColour::Ochre => "ochre",
+            AccountColour::Jade => "jade",
+            AccountColour::Rust => "rust",
+            AccountColour::Plum => "plum",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<AccountColour> {
+        AccountColour::ALL.into_iter().find(|c| c.as_str() == s)
+    }
+
+    /// The colour for a new account: the first one no account uses yet, or
+    /// the next in turn once all are taken.
+    pub fn next(accounts: &[Account]) -> AccountColour {
+        AccountColour::ALL
+            .into_iter()
+            .find(|c| accounts.iter().all(|a| a.colour != *c))
+            .unwrap_or(AccountColour::ALL[accounts.len() % AccountColour::ALL.len()])
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -182,6 +255,67 @@ pub struct Movement {
     /// For a transfer, the other account when it is tracked in Snowbank.
     #[serde(default)]
     pub counterpart_account_id: Option<i64>,
+    /// A contribution made by an employer (a group RRSP, say).
+    #[serde(default)]
+    pub employer: bool,
+}
+
+/// A check-in as recorded: a date, the balances updated, and money moved.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct CheckIn {
+    pub id: i64,
+    pub date: NaiveDate,
+    /// The history import this check-in came from, if any.
+    pub import_batch_id: Option<i64>,
+    pub balances: Vec<AccountBalance>,
+    pub movements: Vec<Movement>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct AccountBalance {
+    pub account_id: i64,
+    /// The whole account's balance. Liabilities are the amount owed.
+    pub cents: Cents,
+    /// False when the balance came without money in/out data (imported
+    /// history): the change up to it isn't split into put in and growth.
+    #[serde(default = "yes")]
+    pub movements_recorded: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// The user's profile.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct Profile {
+    pub birth_year: Option<i32>,
+    /// Two-letter province or territory code, e.g. QC.
+    pub province: String,
+    /// The year the first FHSA was opened; FHSA room starts that year.
+    pub first_fhsa_year: Option<i32>,
+}
+
+/// A history import, which can be undone as a whole.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct ImportBatch {
+    pub id: i64,
+    /// RFC 3339, local time.
+    pub imported_at: String,
+    /// The file name, as given.
+    pub name: String,
+    /// "wide" or "long" (see docs/IMPORT.md).
+    pub layout: String,
+    /// Number of check-ins it created.
+    pub check_ins: i64,
+}
+
+/// A check-in not yet saved: what an import produces.
+#[derive(Debug, Clone)]
+pub struct NewCheckIn {
+    pub date: NaiveDate,
+    pub balances: Vec<AccountBalance>,
+    pub movements: Vec<Movement>,
 }
 
 /// One recorded balance: an account's value on a check-in date.
@@ -292,6 +426,11 @@ pub enum FlagCode {
     DuplicateDate,
     /// A balance changed by much more than the money moved in or out explains.
     LargeChange,
+    /// Money withdrawn from one registered account and contributed to another
+    /// of the same kind in the same year: either a direct transfer, or it used room.
+    WithdrawRedeposit,
+    /// Contributions go past the available room.
+    OverContribution,
 }
 
 /// A large change is more than this share of the previous balance ...
@@ -362,3 +501,232 @@ pub fn check_in_flags(
     flags
 }
 
+
+/// Balances in recording order, from check-ins sorted by date then id.
+pub fn balances_of(check_ins: &[CheckIn]) -> Vec<Balance> {
+    check_ins
+        .iter()
+        .flat_map(|c| {
+            c.balances.iter().map(|b| Balance { account_id: b.account_id, date: c.date, cents: b.cents })
+        })
+        .collect()
+}
+
+/// How one account's value changed over a period, at the user's share.
+/// Liabilities count negatively, as they do in net worth.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct AccountChange {
+    pub account_id: i64,
+    /// Value at the start; null for an account first recorded during the period.
+    pub start: Option<Cents>,
+    /// Value at the end; null for an account with no balance yet.
+    pub end: Option<Cents>,
+    pub change: Cents,
+    /// Money put in (negative: taken out). For cash and debt accounts the
+    /// whole change counts as put in. Null when part of the period has no
+    /// money in/out data (imported history), so the change can't be split.
+    pub put_in: Option<Cents>,
+    /// Market growth: change minus money put in. Null when put_in is.
+    pub growth: Option<Cents>,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct ChangeReport {
+    pub from: NaiveDate,
+    pub to: NaiveDate,
+    /// Net worth change: put_in + growth + unsplit + added.
+    pub change: Cents,
+    pub put_in: Cents,
+    pub growth: Cents,
+    /// Change in accounts whose period has no money in/out data.
+    pub unsplit: Cents,
+    /// Of the money put in, employer contributions.
+    pub employer: Cents,
+    /// Opening balances of accounts first recorded during the period.
+    pub added: Cents,
+    pub accounts: Vec<AccountChange>,
+}
+
+/// Net worth change from `from` to `to`, split into money put in and market growth.
+pub fn change_report(accounts: &[Account], check_ins: &[CheckIn], from: NaiveDate, to: NaiveDate) -> ChangeReport {
+    let balances = balances_of(check_ins);
+    let value = |a: &Account, cents: Cents| {
+        let v = cents.percent(a.share_pct);
+        if a.kind.is_liability() { Cents(-v.0) } else { v }
+    };
+    let latest = |id: i64, on: NaiveDate| {
+        balances.iter().filter(|b| b.account_id == id && b.date <= on).fold(None::<&Balance>, |best, b| match best {
+            Some(x) if x.date > b.date => Some(x),
+            _ => Some(b),
+        })
+    };
+
+    // Money moved in an account's check-ins after `after` and up to `to`, at its share.
+    let moved = |a: &Account, after: Option<NaiveDate>, through: NaiveDate| -> Cents {
+        check_ins
+            .iter()
+            .filter(|c| after.is_none_or(|d| c.date > d) && c.date <= through)
+            .flat_map(|c| &c.movements)
+            .filter(|m| m.account_id == a.id)
+            .map(|m| m.kind.signed(m.cents).percent(a.share_pct))
+            .sum()
+    };
+
+    // Whether every balance of the account in (after, through] came with money in/out data.
+    let split_known = |a: &Account, after: NaiveDate, through: NaiveDate| -> bool {
+        check_ins
+            .iter()
+            .filter(|c| c.date > after && c.date <= through)
+            .flat_map(|c| &c.balances)
+            .all(|b| b.account_id != a.id || b.movements_recorded)
+    };
+    let split = |a: &Account, change: Cents, put_in: Cents, known: bool| -> (Option<Cents>, Option<Cents>) {
+        if !a.kind.tracks_movements() {
+            (Some(change), Some(Cents(0)))
+        } else if known {
+            (Some(put_in), Some(change - put_in))
+        } else {
+            (None, None)
+        }
+    };
+
+    let mut lines = vec![];
+    let mut added = Cents(0);
+    for a in accounts {
+        let Some(end) = latest(a.id, to) else {
+            lines.push(AccountChange { account_id: a.id, start: None, end: None, change: Cents(0), put_in: Some(Cents(0)), growth: Some(Cents(0)) });
+            continue;
+        };
+        let end_value = value(a, end.cents);
+        let line = match latest(a.id, from) {
+            Some(start) => {
+                let change = end_value - value(a, start.cents);
+                let (put_in, growth) = split(a, change, moved(a, Some(start.date), to), split_known(a, start.date, to));
+                AccountChange { account_id: a.id, start: Some(value(a, start.cents)), end: Some(end_value), change, put_in, growth }
+            }
+            None => {
+                // First recorded during the period. Money moved in on its first
+                // check-in (say, a direct transfer from an old account) is put in;
+                // the rest of its opening balance is added, not growth.
+                let first = balances.iter().find(|b| b.account_id == a.id).expect("has a balance");
+                let opening = value(a, first.cents);
+                let opening_moved = if a.kind.tracks_movements() { moved(a, first.date.pred_opt(), first.date) } else { Cents(0) };
+                added = added + opening - opening_moved;
+                let change = end_value - opening + opening_moved;
+                let put_in = opening_moved + moved(a, Some(first.date), to);
+                let (put_in, growth) = split(a, change, put_in, split_known(a, first.date, to));
+                AccountChange { account_id: a.id, start: None, end: Some(end_value), change, put_in, growth }
+            }
+        };
+        lines.push(line);
+    }
+    let change: Cents = lines.iter().map(|l| l.change).sum();
+    let put_in: Cents = lines.iter().filter_map(|l| l.put_in).sum();
+    let growth: Cents = lines.iter().filter_map(|l| l.growth).sum();
+    let unsplit: Cents = lines.iter().filter(|l| l.put_in.is_none()).map(|l| l.change).sum();
+    let employer: Cents = check_ins
+        .iter()
+        .filter(|c| c.date > from && c.date <= to)
+        .flat_map(|c| &c.movements)
+        .filter(|m| m.employer && m.kind == MovementKind::Contribution)
+        .filter_map(|m| accounts.iter().find(|a| a.id == m.account_id).map(|a| m.cents.percent(a.share_pct)))
+        .sum();
+    ChangeReport { from, to, change: change + added, put_in, growth, unsplit, employer, added, accounts: lines }
+}
+
+/// One account's value at a point, at the user's share; liabilities negative.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct AccountValue {
+    pub account_id: i64,
+    pub value: Cents,
+}
+
+/// Net worth at the end of a period and where the period's change came from.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct HistoryPoint {
+    /// The period's start (exclusive) and end (inclusive).
+    pub from: NaiveDate,
+    pub to: NaiveDate,
+    /// False before the first recorded balance.
+    pub recorded: bool,
+    pub net_worth: Cents,
+    pub change: Cents,
+    pub put_in: Cents,
+    pub growth: Cents,
+    pub unsplit: Cents,
+    pub added: Cents,
+    /// Of the money put in, employer contributions.
+    pub employer: Cents,
+    /// Accounts with a balance at `to`.
+    pub accounts: Vec<AccountValue>,
+}
+
+/// History over consecutive periods: `ends[0]` is the start of the first
+/// period, and each later date ends one.
+pub fn history(accounts: &[Account], check_ins: &[CheckIn], ends: &[NaiveDate]) -> Vec<HistoryPoint> {
+    let balances = balances_of(check_ins);
+    ends.windows(2)
+        .map(|w| {
+            let (from, to) = (w[0], w[1]);
+            let c = change_report(accounts, check_ins, from, to);
+            let nw = net_worth(accounts, &balances, to);
+            HistoryPoint {
+                from,
+                to,
+                recorded: balances.iter().any(|b| b.date <= to),
+                net_worth: nw.net_worth.cents,
+                change: c.change,
+                put_in: c.put_in,
+                growth: c.growth,
+                unsplit: c.unsplit,
+                added: c.added,
+                employer: c.employer,
+                accounts: c
+                    .accounts
+                    .iter()
+                    .filter_map(|l| l.end.map(|value| AccountValue { account_id: l.account_id, value }))
+                    .collect(),
+            }
+        })
+        .collect()
+}
+
+/// Flags a withdrawal from one registered account and a contribution to
+/// another of the same kind in the same calendar year, where one of the two
+/// is in the new check-in.
+pub fn redeposit_flags(accounts: &[Account], recorded: &[CheckIn], date: NaiveDate, new: &[Movement]) -> Vec<Flag> {
+    use chrono::Datelike;
+    let account = |id: i64| accounts.iter().find(|a| a.id == id);
+    let registered = |id: i64| account(id).is_some_and(|a| matches!(a.kind, AccountKind::Tfsa | AccountKind::Rrsp | AccountKind::Fhsa));
+    // (date, movement, is new)
+    let mut all: Vec<(NaiveDate, &Movement, bool)> = recorded
+        .iter()
+        .filter(|c| c.date.year() == date.year())
+        .flat_map(|c| c.movements.iter().map(move |m| (c.date, m, false)))
+        .collect();
+    all.extend(new.iter().map(|m| (date, m, true)));
+
+    let mut flags = vec![];
+    for &(wd, w, w_new) in all.iter().filter(|(_, m, _)| m.kind == MovementKind::Withdrawal && registered(m.account_id)) {
+        for &(cd, c, c_new) in all.iter().filter(|(_, m, _)| m.kind == MovementKind::Contribution) {
+            let (Some(from), Some(to)) = (account(w.account_id), account(c.account_id)) else { continue };
+            if from.id == to.id || from.kind != to.kind || !(w_new || c_new) {
+                continue;
+            }
+            let back = if from.kind == AccountKind::Tfsa {
+                format!(" The withdrawal comes back as room on 1 January {}.", date.year() + 1)
+            } else {
+                String::new()
+            };
+            flags.push(Flag {
+                code: FlagCode::WithdrawRedeposit,
+                account_id: Some(if c_new { to.id } else { from.id }),
+                message: format!(
+                    "{} had {} withdrawn on {wd}, and {} received a contribution of {} on {cd}. If the money moved directly between them, mark both as a direct transfer: no room is used. As entered, the contribution uses room.{back}",
+                    from.name, w.cents, to.name, c.cents
+                ),
+            });
+        }
+    }
+    flags
+}

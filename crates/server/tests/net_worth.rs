@@ -120,12 +120,12 @@ async fn net_worth_from_partial_check_ins() {
     // A second server can't open the same folder while the first holds it.
     assert!(open(&dir).err().unwrap().contains("already open"));
 
-    // Restart: data persists and a backup is taken on start.
+    // Restart: data persists. Backups: one before the day's first change, one on start.
     drop(app);
     let app = server::app(open(&dir).unwrap());
     let (_, nw) = call(&app, "GET", "/api/net-worth?as_of=2026-02-28", None).await;
     assert_eq!(cents(&nw, "net_worth"), 12_450_25);
-    assert_eq!(std::fs::read_dir(dir.join("backups")).unwrap().count(), 1);
+    assert_eq!(std::fs::read_dir(dir.join("backups")).unwrap().count(), 2);
 
     drop(app);
     std::fs::remove_dir_all(&dir).unwrap();
@@ -219,7 +219,7 @@ async fn movements_shares_and_flags() {
     let refused = [
         (json!({"date": "2026-03-31", "balances": [{"account_id": chq, "cents": 1}],
                 "movements": [{"account_id": chq, "kind": "contribution", "cents": 1}]}),
-         "Money in and out is recorded only for investment and registered accounts; Chequing isn't one."),
+         "Money in and out is recorded only for investment, registered and property accounts; Chequing isn't one."),
         (json!({"date": "2026-03-31", "balances": [{"account_id": chq, "cents": 1}],
                 "movements": [{"account_id": tfsa, "kind": "contribution", "cents": 1}]}),
          "Record TFSA's balance in this check-in along with the money moved."),
@@ -254,6 +254,50 @@ async fn movements_shares_and_flags() {
     // 0 + 10,000.01 (joint half) + 3,000.00 + 16,100.00 = 29,100.01
     assert_eq!(cents(&r["after"], "net_worth"), 29_100_01);
 
+    // An opening balance given with a new account joins the check-in already on its date.
+    let (_, before) = call(&app, "GET", "/api/check-ins", None).await;
+    let savings = add_account(&app, json!({"name": "Savings", "kind": "cash", "balance": 500_00, "as_of": "2026-03-31"})).await;
+    let (_, after) = call(&app, "GET", "/api/check-ins", None).await;
+    assert_eq!(after.as_array().unwrap().len(), before.as_array().unwrap().len());
+    let march = after.as_array().unwrap().last().unwrap();
+    assert!(march["balances"].as_array().unwrap().iter().any(|b| b["account_id"] == savings && b["cents"] == 500_00));
+    let (_, nw) = call(&app, "GET", "/api/net-worth?as_of=2026-03-31", None).await;
+    assert_eq!(cents(&nw, "net_worth"), 29_600_01);
+
+    // Fixing mistakes: rename and change share; list and delete a check-in.
+    // Accounts take unused colours in turn; one can be changed.
+    let (_, list) = call(&app, "GET", "/api/accounts", None).await;
+    let colours: Vec<_> = list.as_array().unwrap().iter().map(|a| a["colour"].as_str().unwrap()).collect();
+    assert_eq!(colours, ["teal", "amber", "violet", "green", "rose"]);
+    let (s, a) = call(&app, "PATCH", &format!("/api/accounts/{joint}"), Some(json!({"share_pct": 100, "colour": "plum"}))).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(a["name"], "Joint");
+    assert_eq!(a["share_pct"], 100);
+    assert_eq!(a["colour"], "plum");
+    let (s, _) = call(&app, "PATCH", &format!("/api/accounts/{joint}"), Some(json!({"colour": "neon"}))).await;
+    assert!(s.is_client_error());
+    let (_, nw) = call(&app, "GET", "/api/net-worth?as_of=2026-03-31", None).await;
+    // Joint now counts in full: 29,600.01 - 10,000.01 + 20,000.01 = 39,600.01
+    assert_eq!(cents(&nw, "net_worth"), 39_600_01);
+
+    let (_, list) = call(&app, "GET", "/api/check-ins", None).await;
+    let list = list.as_array().unwrap();
+    assert_eq!(list.len(), 3);
+    let march = &list[2];
+    assert_eq!(march["date"], "2026-03-31");
+    assert_eq!(march["movements"].as_array().unwrap().len(), 2);
+    assert_eq!(march["balances"].as_array().unwrap().len(), 3); // TFSA, new TFSA, Savings
+    let (s, _) = call(&app, "DELETE", &format!("/api/check-ins/{}", march["id"]), None).await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    // Without March, the old TFSA is back at 16,100.00 and the new TFSA and
+    // Savings have nothing: 16,100.00 + 20,000.01 + 3,000.00 = 39,100.01
+    let (_, nw) = call(&app, "GET", "/api/net-worth?as_of=2026-03-31", None).await;
+    assert_eq!(cents(&nw, "net_worth"), 39_100_01);
+    assert!(nw["accounts"][3]["balance"].is_null());
+    let (s, e) = call(&app, "DELETE", "/api/check-ins/999", None).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    assert_eq!(e["error"], "No check-in with id 999.");
+
     drop(app);
     std::fs::remove_dir_all(&dir).unwrap();
 }
@@ -276,11 +320,170 @@ async fn upgrades_a_format_1_data_file() {
 
     let app = server::app(open(&dir).unwrap());
     let (_, accounts) = call(&app, "GET", "/api/accounts", None).await;
-    assert_eq!(accounts, json!([{"id": 1, "name": "RRSP", "kind": "rrsp", "share_pct": 100}]));
+    assert_eq!(accounts, json!([{"id": 1, "name": "RRSP", "kind": "rrsp", "share_pct": 100, "colour": "teal"}]));
     let (_, nw) = call(&app, "GET", "/api/net-worth?as_of=2026-01-31", None).await;
     assert_eq!(cents(&nw, "net_worth"), 50_000_00);
     // Backed up before migrating.
     assert_eq!(std::fs::read_dir(dir.join("backups")).unwrap().count(), 1);
+
+    drop(app);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[tokio::test]
+async fn contributions_vs_growth() {
+    let dir = temp_dir();
+    let app = server::app(open(&dir).unwrap());
+    let tfsa = add_account(&app, json!({"name": "TFSA", "kind": "tfsa"})).await;
+    let old = add_account(&app, json!({"name": "TFSA old bank", "kind": "tfsa"})).await;
+    let chq = add_account(&app, json!({"name": "Chequing joint", "kind": "cash", "share_pct": 50})).await;
+    let visa = add_account(&app, json!({"name": "Visa", "kind": "credit_card"})).await;
+
+    // Jan 31: 10,000.00 + 5,000.00 + 2,000.00 (half of 4,000.00) - 500.00 = 16,500.00
+    let (_, r) = call(&app, "POST", "/api/check-ins", Some(json!({
+        "date": "2026-01-31",
+        "balances": [
+            {"account_id": tfsa, "cents": 10_000_00}, {"account_id": old, "cents": 5_000_00},
+            {"account_id": chq, "cents": 4_000_00}, {"account_id": visa, "cents": 500_00},
+        ]
+    }))).await;
+    assert_eq!(cents(&r["after"], "net_worth"), 16_500_00);
+
+    // Feb 28: TFSA +1,250.00 with 1,000.00 contributed; the old TFSA moves to a
+    // new one by direct transfer; chequing 3,000.00; Visa owes 800.00; a
+    // brokerage account is recorded for the first time at 20,000.00.
+    let new = add_account(&app, json!({"name": "TFSA new bank", "kind": "tfsa"})).await;
+    let brokerage = add_account(&app, json!({"name": "Brokerage", "kind": "non_registered"})).await;
+    let (s, r) = call(&app, "POST", "/api/check-ins", Some(json!({
+        "date": "2026-02-28",
+        "balances": [
+            {"account_id": tfsa, "cents": 11_250_00}, {"account_id": old, "cents": 0},
+            {"account_id": new, "cents": 5_000_00}, {"account_id": chq, "cents": 3_000_00},
+            {"account_id": visa, "cents": 800_00}, {"account_id": brokerage, "cents": 20_000_00},
+        ],
+        "movements": [
+            {"account_id": tfsa, "kind": "contribution", "cents": 1_000_00},
+            {"account_id": old, "kind": "transfer_out", "cents": 5_000_00, "counterpart_account_id": new},
+            {"account_id": new, "kind": "transfer_in", "cents": 5_000_00, "counterpart_account_id": old},
+        ]
+    }))).await;
+    assert_eq!(s, StatusCode::CREATED);
+    // Net worth: 11,250.00 + 0 + 5,000.00 + 1,500.00 - 800.00 + 20,000.00 = 36,950.00
+    assert_eq!(cents(&r["after"], "net_worth"), 36_950_00);
+
+    // Per account (change, put in, growth), at the user's share:
+    //   TFSA            1,250.00   1,000.00   250.00
+    //   TFSA old bank  -5,000.00  -5,000.00     0      (transfer out)
+    //   TFSA new bank   5,000.00   5,000.00     0      (transfer in on its first check-in)
+    //   Chequing joint   -500.00    -500.00     0      (cash: whole change is put in)
+    //   Visa             -300.00    -300.00     0      (debt: whole change is put in)
+    //   Brokerage           0          0        0      (20,000.00 added, not growth)
+    // Totals: change 450.00 + 20,000.00 added = 20,450.00 = 36,950.00 - 16,500.00;
+    // put in 200.00; growth 250.00.
+    let (_, c) = call(&app, "GET", "/api/change?to=2026-02-28", None).await;
+    assert_eq!(c, r["change"], "the check-in result reports the same change");
+    assert_eq!(c["from"], "2026-01-31");
+    assert_eq!((c["change"].as_i64(), c["put_in"].as_i64(), c["growth"].as_i64(), c["added"].as_i64()),
+               (Some(20_450_00), Some(200_00), Some(250_00), Some(20_000_00)));
+    let line = |id: i64| {
+        let l = c["accounts"].as_array().unwrap().iter().find(|l| l["account_id"] == id).unwrap().clone();
+        (l["change"].as_i64().unwrap(), l["put_in"].as_i64().unwrap(), l["growth"].as_i64().unwrap())
+    };
+    assert_eq!(line(tfsa), (1_250_00, 1_000_00, 250_00));
+    assert_eq!(line(old), (-5_000_00, -5_000_00, 0));
+    assert_eq!(line(new), (5_000_00, 5_000_00, 0));
+    assert_eq!(line(chq), (-500_00, -500_00, 0));
+    assert_eq!(line(visa), (-300_00, -300_00, 0));
+    assert_eq!(line(brokerage), (0, 0, 0));
+
+    drop(app);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[tokio::test]
+async fn savings_pace() {
+    let dir = temp_dir();
+    let app = server::app(open(&dir).unwrap());
+    let tfsa = add_account(&app, json!({"name": "TFSA", "kind": "tfsa"})).await;
+    let chq = add_account(&app, json!({"name": "Chequing", "kind": "cash"})).await;
+    for (date, t, c, put) in [
+        ("2026-01-31", 10_000_00, 2_000_00, 0),     // opening balances: not savings
+        ("2026-02-28", 10_550_00, 2_100_00, 500_00), // saved 500.00 + 100.00 = 600.00
+        ("2026-03-31", 11_000_00, 2_000_00, 400_00), // saved 400.00 - 100.00 = 300.00
+    ] {
+        let mut movements = vec![];
+        if put > 0 {
+            movements.push(json!({"account_id": tfsa, "kind": "contribution", "cents": put}));
+        }
+        let (s, _) = call(&app, "POST", "/api/check-ins", Some(json!({
+            "date": date,
+            "balances": [{"account_id": tfsa, "cents": t}, {"account_id": chq, "cents": c}],
+            "movements": movements,
+        }))).await;
+        assert_eq!(s, StatusCode::CREATED);
+    }
+
+    // As of Jun 30: Feb and Mar have savings; Jan is opening balances, and
+    // Apr to Jun come after the last check-in, so they have no data yet.
+    let (s, p) = call(&app, "GET", "/api/pace?as_of=2026-06-30&return_pct=5&fees_pct=0&inflation_pct=0&monthly_savings=45000&years=1", None).await;
+    assert_eq!(s, StatusCode::OK, "{p}");
+    let saved: Vec<_> = p["months"].as_array().unwrap().iter().rev().take(6).rev()
+        .map(|m| (m["to"].as_str().unwrap().to_owned(), m["saved"].as_i64())).collect();
+    assert_eq!(saved, vec![
+        ("2026-01-31".into(), None), ("2026-02-28".into(), Some(600_00)), ("2026-03-31".into(), Some(300_00)),
+        ("2026-04-30".into(), None), ("2026-05-31".into(), None), ("2026-06-30".into(), None),
+    ]);
+    assert_eq!((p["average"].as_i64(), p["average_months"].as_i64(), p["saved_this_year"].as_i64()), (Some(450_00), Some(2), Some(900_00)));
+
+    // Defaults: balanced 60/40 from the 2026 guidelines:
+    // equities (6.3 + 6.4 + 6.6) / 3 = 6.4333...; 0.6 x 6.4333 + 0.4 x 3.2 = 5.14
+    assert_eq!(p["defaults"]["return_pct"], "5.14");
+    assert_eq!(p["defaults"]["inflation_pct"], "2.1");
+    assert_eq!(p["defaults"]["monthly_savings"], 450_00);
+    assert_eq!(p["guidelines"]["status"], "official");
+
+    // Projection, one year at 5% real (no fees, no inflation), 450.00 a month:
+    // TFSA 11,000.00 grows monthly at 1.05^(1/12) - 1 with 450.00 added each
+    // month: 17,072.66; chequing stays at 2,000.00. Total 19,072.66.
+    let proj = p["projection"].as_array().unwrap();
+    assert_eq!((proj[0]["date"].as_str(), proj[0]["net_worth"].as_i64()), (Some("2026-06-30"), Some(13_000_00)));
+    assert_eq!(proj[1]["date"], "2027-06-30");
+    let end = proj[1]["net_worth"].as_i64().unwrap();
+    assert!((end - 19_072_66).abs() <= 1, "{end}"); // within a cent: powd is approximate
+
+    drop(app);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[tokio::test]
+async fn loan_payoff() {
+    let dir = temp_dir();
+    let app = server::app(open(&dir).unwrap());
+    let loan = add_account(&app, json!({"name": "Car loan", "kind": "loan", "balance": 12_000_00, "as_of": "2025-07-31"})).await;
+    let visa = add_account(&app, json!({"name": "Visa", "kind": "credit_card"})).await;
+    call(&app, "POST", "/api/check-ins", Some(json!({"date": "2026-01-31", "balances": [{"account_id": loan, "cents": 10_000_00}]}))).await;
+
+    // 10,000.00 at 12% compounded monthly is 1% a month. Paying 1,000.00 a
+    // month: 11 payments, the last one partial, 589.85 interest in all; the
+    // 11th payment is 11 months after 31 Jan 2026.
+    let details = json!({"rate_pct": "12", "payment": 1_000_00, "frequency": "monthly", "compounding": "monthly"});
+    let (s, _) = call(&app, "PUT", &format!("/api/accounts/{loan}/loan"), Some(details)).await;
+    assert_eq!(s, StatusCode::OK);
+    let (_, loans) = call(&app, "GET", "/api/loans", None).await;
+    let l = &loans[0];
+    assert_eq!((l["balance"].as_i64(), l["first_balance"].as_i64(), l["first_as_of"].as_str()), (Some(10_000_00), Some(12_000_00), Some("2025-07-31")));
+    assert_eq!((l["payoff_date"].as_str(), l["payments_left"].as_i64()), (Some("2026-12-31"), Some(11)));
+    let interest = l["interest_left"].as_i64().unwrap();
+    assert!((interest - 589_85).abs() <= 1, "{interest}"); // within a cent: powd is approximate
+
+    // A payment below the interest never pays the loan off.
+    let low = json!({"rate_pct": "12", "payment": 50_00, "frequency": "monthly", "compounding": "monthly"});
+    call(&app, "PUT", &format!("/api/accounts/{loan}/loan"), Some(low)).await;
+    let (_, loans) = call(&app, "GET", "/api/loans", None).await;
+    assert!(loans[0]["payoff_date"].is_null());
+
+    let (s, e) = call(&app, "PUT", &format!("/api/accounts/{visa}/loan"), Some(json!({"rate_pct": "20", "payment": 1, "frequency": "monthly", "compounding": "monthly"}))).await;
+    assert_eq!((s, e["error"].as_str()), (StatusCode::BAD_REQUEST, Some("Visa isn't a loan.")));
 
     drop(app);
     std::fs::remove_dir_all(&dir).unwrap();

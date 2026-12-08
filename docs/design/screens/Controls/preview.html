@@ -1,0 +1,17 @@
+<!-- @dsCard group="Primitives" height=160 width=1000 subtitle="Buttons, fields and amount inputs" -->
+<!doctype html><html><body style="margin:0">
+<div class="cfp" style="padding:24px;display:flex;flex-direction:column;gap:24px">
+  <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+    <button class="cfp-btn primary">Save check-in</button>
+    <button class="cfp-btn">Export</button>
+    <button class="cfp-btn quiet">Undo import</button>
+    <button class="cfp-btn primary" disabled>Review &amp; save</button>
+    <span class="cfp-caption">One primary per screen. Keyboard hints sit inside the button.</span>
+  </div>
+  <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:16px">
+    <div class="cfp-field"><label class="cfp-label">Account name</label><input class="cfp-input" value="Group RRSP"></div>
+    <div class="cfp-field"><label class="cfp-label">Balance</label><div class="cfp-affix"><span>$</span><input value="41,276.12"></div></div>
+    <div class="cfp-field"><label class="cfp-label">Ownership share</label><div class="cfp-affix"><input value="50"><span style="border-right:0;border-left:1px solid var(--rule)">%</span></div></div>
+    <div class="cfp-field"><label class="cfp-label">As of</label><input class="cfp-input" style="font-family:var(--font-mono)" value="2026-12-01"></div>
+  </div>
+</div></body></html>

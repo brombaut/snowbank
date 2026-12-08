@@ -1,0 +1,15 @@
+{
+  "year": 2026,
+  "status": "official",
+  "source": "Projection Assumption Guidelines (FP Canada · Institute of Financial Planning), 2026",
+  "source_url": "https://institutpf.org/assets/Documents/Normes-projection/InstituteFP-PAG2026-sheet.pdf",
+  "note": "Nominal annual rates in percent, before administrative and investment management fees.",
+  "inflation": "2.1",
+  "borrowing": "4.4",
+  "short_term": "2.4",
+  "fixed_income": "3.2",
+  "canadian_equities": "6.3",
+  "us_equities": "6.4",
+  "international_equities": "6.6",
+  "emerging_equities": "7.5"
+}

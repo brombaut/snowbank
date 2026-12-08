@@ -1,0 +1,24 @@
+<!-- @dsCard group="Primitives" height=380 width=1000 subtitle="Ink vs. pencil, red ink in parentheses, tick marks and status badges" -->
+<!doctype html><html><body style="margin:0">
+<div class="cfp" style="padding:24px;display:grid;grid-template-columns:1fr 1fr;gap:24px">
+  <section class="cfp-panel" style="overflow:hidden">
+    <header><h2 class="cfp-heading">Amounts</h2><span class="cfp-caption">mono, tabular, right-aligned</span></header>
+    <table class="cfp-sheet">
+      <tr><td>Recorded (ink)</td><td class="r cfp-num">96,410.88</td></tr>
+      <tr><td>Recorded, confirmed against CRA</td><td class="r cfp-num">9,880.00 <svg class="cfp-tick" viewBox="0 0 12 12"><path d="M2 6.5l2.5 2.5L10 3"/></svg></td></tr>
+      <tr><td>Projected (pencil)</td><td class="r cfp-num"><span class="is-pencil">14,380.00</span></td></tr>
+      <tr><td>Estimate, figure not yet published</td><td class="r cfp-num"><span class="is-pencil u">7,000.00</span></td></tr>
+      <tr><td>Liability or negative (red ink)</td><td class="r cfp-num"><span class="is-neg">(262,410.33)</span></td></tr>
+      <tr><td>Change, positive</td><td class="r cfp-num"><span class="is-pos">+7,601.85</span></td></tr>
+      <tr><td>Nothing recorded</td><td class="r cfp-num" style="color:var(--ink-3)">—</td></tr>
+    </table>
+  </section>
+  <section class="cfp-panel">
+    <header><h2 class="cfp-heading">Status</h2><span class="cfp-caption">always a word, never colour alone</span></header>
+    <div class="cfp-pad" style="display:flex;flex-direction:column;gap:14px">
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><span class="cfp-badge confirmed"><svg class="cfp-tick" viewBox="0 0 12 12"><path d="M2 6.5l2.5 2.5L10 3"/></svg> Confirmed</span><span class="cfp-badge projected">Projected</span><span class="cfp-badge flag">Check</span><span class="cfp-badge over">Over limit</span><span class="cfp-badge plain">Direct transfer</span></div>
+      <div class="cfp-note caution"><svg class="cfp-tri" width="13" height="12" viewBox="0 0 13 12"><path d="M6.5 1L12 11H1z"/><circle cx="6.5" cy="9" r=".8"/><path d="M6.5 4.5v3"/></svg><div><p class="cfp-heading" style="color:var(--caution)">Large balance jump</p><p class="cfp-caption" style="color:var(--ink-2)">Brokerage rose 38% since 15 Nov. Right figure?</p></div></div>
+      <div class="cfp-note over"><svg width="13" height="13" viewBox="0 0 13 13"><circle cx="6.5" cy="6.5" r="5.5" fill="none" stroke="var(--debit)" stroke-width="1.4"/><path d="M6.5 3.5v3.5" stroke="var(--debit)" stroke-width="1.4"/><circle cx="6.5" cy="9.3" r=".8" fill="var(--debit)"/></svg><div><p class="cfp-heading" style="color:var(--debit)">TFSA over by 1,120.00</p><p class="cfp-caption" style="color:var(--ink-2)">CRA charges 1% a month on the excess until it's withdrawn.</p></div></div>
+    </div>
+  </section>
+</div></body></html>

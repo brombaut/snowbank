@@ -8,3 +8,4 @@ publish.workspace = true
 engine.workspace = true
 chrono.workspace = true
 rusqlite = { version = "0.37", features = ["bundled", "chrono"] }
+rust_decimal = "1.43.0"

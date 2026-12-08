@@ -65,7 +65,186 @@
         }
       }
     },
+    "/api/accounts/{id}": {
+      "patch": {
+        "tags": [],
+        "summary": "Renames an account or changes its share or colour. Leave out what doesn't change.",
+        "operationId": "update_account",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccountChanges"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Account"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/accounts/{id}/loan": {
+      "put": {
+        "tags": [],
+        "summary": "Sets a loan account's details: rate, payment, frequency and compounding\n(semi-annual for fixed-rate mortgages in Canada, monthly otherwise).",
+        "operationId": "set_loan",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoanDetails"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoanDetails"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/change": {
+      "get": {
+        "tags": [],
+        "summary": "Net worth change over a period, split into money put in and market growth.",
+        "operationId": "change",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "description": "Defaults to the check-in before `to`.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "date"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "Defaults to the latest check-in (today if there is none).",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeReport"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/check-ins": {
+      "get": {
+        "tags": [],
+        "summary": "All check-ins, oldest first, with their balances and money moved.",
+        "operationId": "list_check_ins",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CheckIn"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
       "post": {
         "tags": [],
         "summary": "Records a check-in: balances for the accounts that changed. With\n`preview=true`, returns the same result without saving.",
@@ -124,6 +303,323 @@
         }
       }
     },
+    "/api/check-ins/{id}": {
+      "delete": {
+        "tags": [],
+        "summary": "Deletes a check-in with its balances and money moved.",
+        "operationId": "delete_check_in",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/data-folder": {
+      "put": {
+        "tags": [],
+        "summary": "Switches to another data folder (new or existing) and remembers it for\nthe next start. The old folder is closed; nothing is moved or copied.",
+        "operationId": "set_data_folder",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DataFolder"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Status"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/export": {
+      "get": {
+        "tags": [],
+        "summary": "Everything recorded, as one JSON file.",
+        "operationId": "export_json",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Export"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/export/records.csv": {
+      "get": {
+        "tags": [],
+        "summary": "Every balance and amount of money moved, as CSV in the long import layout\n(date, account, record, amount, counterpart; see docs/IMPORT.md).",
+        "operationId": "export_csv",
+        "responses": {
+          "200": {
+            "description": "CSV file",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/history": {
+      "get": {
+        "tags": [],
+        "summary": "Month by month: net worth at each month end and where each month's change\ncame from. The last month runs to `to`.",
+        "operationId": "history",
+        "parameters": [
+          {
+            "name": "months",
+            "in": "query",
+            "description": "Number of months, 1 to 120. Defaults to 12.",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "The last month ends here (month to date). Defaults to today.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/HistoryPoint"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/imports": {
+      "get": {
+        "tags": [],
+        "summary": "History imports, newest first.",
+        "operationId": "list_imports",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ImportBatch"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [],
+        "summary": "Imports history from a CSV file (the request body), in the wide or long\nlayout. The accounts must exist already. With `preview=true`, checks the\nfile and returns the result without saving.",
+        "operationId": "add_import",
+        "parameters": [
+          {
+            "name": "layout",
+            "in": "query",
+            "description": "\"wide\" or \"long\" (see docs/IMPORT.md).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "name",
+            "in": "query",
+            "description": "The file name, to recognise the import later.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "preview",
+            "in": "query",
+            "description": "Check the file and return the result without saving.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "text/csv": {
+              "schema": {
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Preview, not saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportResult"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Imported",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/imports/{id}": {
+      "delete": {
+        "tags": [],
+        "summary": "Undoes an import: deletes the check-ins it created.",
+        "operationId": "delete_import",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Undone"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/loans": {
+      "get": {
+        "tags": [],
+        "summary": "Loan accounts with details, and their projected payoff.",
+        "operationId": "list_loans",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Payoff"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/net-worth": {
       "get": {
         "tags": [],
@@ -150,6 +646,302 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/NetWorth"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/pace": {
+      "get": {
+        "tags": [],
+        "summary": "Savings pace: saved each month (measured from balances), the 12-month\naverage, and net worth projected at that pace in today's dollars, pre-tax.",
+        "operationId": "pace",
+        "parameters": [
+          {
+            "name": "mix",
+            "in": "query",
+            "description": "Asset mix for the default return: conservative, balanced (default), growth, all_equity.",
+            "required": false,
+            "schema": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/AssetMix"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "name": "return_pct",
+            "in": "query",
+            "description": "Overrides, in percent a year: return before fees, fees, inflation.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "fees_pct",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "inflation_pct",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "monthly_savings",
+            "in": "query",
+            "description": "Saved per month in today's dollars, in cents. Defaults to the 12-month average.",
+            "required": false,
+            "schema": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/Cents"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "name": "years",
+            "in": "query",
+            "description": "Years to project, 1 to 60. Defaults to age 65 with a birth year in the profile, else 25.",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "as_of",
+            "in": "query",
+            "description": "Defaults to today.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Pace"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/profile": {
+      "get": {
+        "tags": [],
+        "summary": "The user's profile.",
+        "operationId": "get_profile",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Profile"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [],
+        "summary": "Replaces the profile.",
+        "operationId": "put_profile",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Profile"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Profile"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/room": {
+      "get": {
+        "tags": [],
+        "summary": "Contribution room for each pool with a starting point, as statements that add up.",
+        "operationId": "room",
+        "parameters": [
+          {
+            "name": "as_of",
+            "in": "query",
+            "description": "Defaults to today.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoomReport"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/room-starts": {
+      "get": {
+        "tags": [],
+        "summary": "Room starting points, oldest first.",
+        "operationId": "list_room_starts",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RoomStart"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [],
+        "summary": "Adds a starting point copied from CRA (My Account or a Notice of\nAssessment); the latest per pool is the one used. Confirming room against\na new NOA is adding one.",
+        "operationId": "add_room_start",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoomStart"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoomStartResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/room-starts/{id}": {
+      "delete": {
+        "tags": [],
+        "summary": "Deletes a starting point.",
+        "operationId": "delete_room_start",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -184,9 +976,13 @@
           "id",
           "name",
           "kind",
-          "share_pct"
+          "share_pct",
+          "colour"
         ],
         "properties": {
+          "colour": {
+            "$ref": "#/components/schemas/AccountColour"
+          },
           "id": {
             "type": "integer",
             "format": "int64"
@@ -205,6 +1001,155 @@
           }
         }
       },
+      "AccountBalance": {
+        "type": "object",
+        "required": [
+          "account_id",
+          "cents"
+        ],
+        "properties": {
+          "account_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "cents": {
+            "$ref": "#/components/schemas/Cents",
+            "description": "The whole account's balance. Liabilities are the amount owed."
+          },
+          "movements_recorded": {
+            "type": "boolean",
+            "description": "False when the balance came without money in/out data (imported\nhistory): the change up to it isn't split into put in and growth."
+          }
+        }
+      },
+      "AccountChange": {
+        "type": "object",
+        "description": "How one account's value changed over a period, at the user's share.\nLiabilities count negatively, as they do in net worth.",
+        "required": [
+          "account_id",
+          "change"
+        ],
+        "properties": {
+          "account_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "change": {
+            "$ref": "#/components/schemas/Cents"
+          },
+          "end": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Cents",
+                "description": "Value at the end; null for an account with no balance yet."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "growth": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Cents",
+                "description": "Market growth: change minus money put in. Null when put_in is."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "put_in": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Cents",
+                "description": "Money put in (negative: taken out). For cash and debt accounts the\nwhole change counts as put in. Null when part of the period has no\nmoney in/out data (imported history), so the change can't be split."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "start": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Cents",
+                "description": "Value at the start; null for an account first recorded during the period."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "AccountChanges": {
+        "type": "object",
+        "properties": {
+          "colour": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AccountColour"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "share_pct": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The user's share in percent, 1 to 100.",
+            "minimum": 0
+          }
+        }
+      },
+      "AccountColour": {
+        "type": "string",
+        "description": "The colour that marks an account. The values are design tokens\n(`account-<name>` in docs/design/tokens.json).",
+        "enum": [
+          "teal",
+          "amber",
+          "violet",
+          "green",
+          "rose",
+          "blue",
+          "ochre",
+          "jade",
+          "rust",
+          "plum"
+        ]
+      },
+      "AccountContributions": {
+        "type": "object",
+        "required": [
+          "account_id",
+          "contributions",
+          "employer"
+        ],
+        "properties": {
+          "account_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "contributions": {
+            "$ref": "#/components/schemas/Cents"
+          },
+          "employer": {
+            "$ref": "#/components/schemas/Cents",
+            "description": "Of which, made by an employer."
+          }
+        }
+      },
       "AccountKind": {
         "type": "string",
         "enum": [
@@ -213,6 +1158,7 @@
           "fhsa",
           "non_registered",
           "cash",
+          "property",
           "credit_card",
           "loan"
         ]
@@ -250,10 +1196,164 @@
           }
         }
       },
+      "AccountValue": {
+        "type": "object",
+        "description": "One account's value at a point, at the user's share; liabilities negative.",
+        "required": [
+          "account_id",
+          "value"
+        ],
+        "properties": {
+          "account_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "value": {
+            "$ref": "#/components/schemas/Cents"
+          }
+        }
+      },
+      "AssetMix": {
+        "type": "string",
+        "description": "An asset mix: the share in equities, the rest in fixed income. Equities\nare split evenly between Canadian, U.S. and international developed\nmarkets. The mixes are Snowbank's; the rates come from the guidelines.",
+        "enum": [
+          "conservative",
+          "balanced",
+          "growth",
+          "all_equity"
+        ]
+      },
+      "Assumptions": {
+        "type": "object",
+        "required": [
+          "mix",
+          "return_pct",
+          "fees_pct",
+          "inflation_pct",
+          "monthly_savings",
+          "years"
+        ],
+        "properties": {
+          "fees_pct": {
+            "type": "string"
+          },
+          "inflation_pct": {
+            "type": "string"
+          },
+          "mix": {
+            "$ref": "#/components/schemas/AssetMix"
+          },
+          "monthly_savings": {
+            "$ref": "#/components/schemas/Cents",
+            "description": "Saved per month, today's dollars."
+          },
+          "return_pct": {
+            "type": "string",
+            "description": "Nominal annual return before fees, percent."
+          },
+          "years": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
       "Cents": {
         "type": "integer",
         "format": "int64",
         "description": "Money as integer cents. Not interchangeable with plain integers."
+      },
+      "ChangeReport": {
+        "type": "object",
+        "required": [
+          "from",
+          "to",
+          "change",
+          "put_in",
+          "growth",
+          "unsplit",
+          "employer",
+          "added",
+          "accounts"
+        ],
+        "properties": {
+          "accounts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AccountChange"
+            }
+          },
+          "added": {
+            "$ref": "#/components/schemas/Cents",
+            "description": "Opening balances of accounts first recorded during the period."
+          },
+          "change": {
+            "$ref": "#/components/schemas/Cents",
+            "description": "Net worth change: put_in + growth + unsplit + added."
+          },
+          "employer": {
+            "$ref": "#/components/schemas/Cents",
+            "description": "Of the money put in, employer contributions."
+          },
+          "from": {
+            "type": "string",
+            "format": "date"
+          },
+          "growth": {
+            "$ref": "#/components/schemas/Cents"
+          },
+          "put_in": {
+            "$ref": "#/components/schemas/Cents"
+          },
+          "to": {
+            "type": "string",
+            "format": "date"
+          },
+          "unsplit": {
+            "$ref": "#/components/schemas/Cents",
+            "description": "Change in accounts whose period has no money in/out data."
+          }
+        }
+      },
+      "CheckIn": {
+        "type": "object",
+        "description": "A check-in as recorded: a date, the balances updated, and money moved.",
+        "required": [
+          "id",
+          "date",
+          "balances",
+          "movements"
+        ],
+        "properties": {
+          "balances": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AccountBalance"
+            }
+          },
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "import_batch_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The history import this check-in came from, if any."
+          },
+          "movements": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Movement"
+            }
+          }
+        }
       },
       "CheckInResult": {
         "type": "object",
@@ -261,7 +1361,9 @@
           "saved",
           "flags",
           "before",
-          "after"
+          "after",
+          "change",
+          "room"
         ],
         "properties": {
           "after": {
@@ -271,6 +1373,10 @@
           "before": {
             "$ref": "#/components/schemas/NetWorth",
             "description": "Net worth on the check-in date without this check-in."
+          },
+          "change": {
+            "$ref": "#/components/schemas/ChangeReport",
+            "description": "Change from the previous check-in to this one, with it."
           },
           "flags": {
             "type": "array",
@@ -287,8 +1393,34 @@
             "format": "int64",
             "description": "The new check-in's id; null for a preview."
           },
+          "room": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RoomEffect"
+            },
+            "description": "For each pool this check-in contributes to: available room before and after it."
+          },
           "saved": {
             "type": "boolean"
+          }
+        }
+      },
+      "Compounding": {
+        "type": "string",
+        "enum": [
+          "semi_annual",
+          "monthly"
+        ]
+      },
+      "DataFolder": {
+        "type": "object",
+        "required": [
+          "path"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "An absolute path, or one starting with \"~/\". Created if it doesn't exist."
           }
         }
       },
@@ -300,6 +1432,63 @@
         "properties": {
           "error": {
             "type": "string"
+          }
+        }
+      },
+      "Export": {
+        "type": "object",
+        "required": [
+          "exported_at",
+          "format",
+          "profile",
+          "accounts",
+          "check_ins",
+          "imports",
+          "room_starts",
+          "loans"
+        ],
+        "properties": {
+          "accounts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Account"
+            }
+          },
+          "check_ins": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CheckIn"
+            }
+          },
+          "exported_at": {
+            "type": "string",
+            "description": "RFC 3339, local time."
+          },
+          "format": {
+            "type": "integer",
+            "description": "The data file's format version (its schema version).",
+            "minimum": 0
+          },
+          "imports": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ImportBatch"
+            }
+          },
+          "loans": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LoanEntry"
+            }
+          },
+          "profile": {
+            "$ref": "#/components/schemas/Profile"
+          },
+          "room_starts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RoomStart"
+            }
           }
         }
       },
@@ -351,8 +1540,357 @@
         "type": "string",
         "enum": [
           "duplicate_date",
-          "large_change"
+          "large_change",
+          "withdraw_redeposit",
+          "over_contribution"
         ]
+      },
+      "Frequency": {
+        "type": "string",
+        "enum": [
+          "monthly",
+          "semi_monthly",
+          "biweekly",
+          "weekly"
+        ]
+      },
+      "Guidelines": {
+        "type": "object",
+        "description": "One year's projection assumptions, shipped with the app (data/assumptions-<year>.json).",
+        "required": [
+          "year",
+          "status",
+          "source",
+          "source_url",
+          "inflation",
+          "borrowing",
+          "short_term",
+          "fixed_income",
+          "canadian_equities",
+          "us_equities",
+          "international_equities",
+          "emerging_equities"
+        ],
+        "properties": {
+          "borrowing": {
+            "type": "string"
+          },
+          "canadian_equities": {
+            "type": "string"
+          },
+          "emerging_equities": {
+            "type": "string"
+          },
+          "fixed_income": {
+            "type": "string"
+          },
+          "inflation": {
+            "type": "string",
+            "description": "Nominal annual rates in percent, before fees."
+          },
+          "international_equities": {
+            "type": "string"
+          },
+          "short_term": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "source_url": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "description": "\"official\" or \"estimated\"."
+          },
+          "us_equities": {
+            "type": "string"
+          },
+          "year": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "HistoryPoint": {
+        "type": "object",
+        "description": "Net worth at the end of a period and where the period's change came from.",
+        "required": [
+          "from",
+          "to",
+          "recorded",
+          "net_worth",
+          "change",
+          "put_in",
+          "growth",
+          "unsplit",
+          "added",
+          "employer",
+          "accounts"
+        ],
+        "properties": {
+          "accounts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AccountValue"
+            },
+            "description": "Accounts with a balance at `to`."
+          },
+          "added": {
+            "$ref": "#/components/schemas/Cents"
+          },
+          "change": {
+            "$ref": "#/components/schemas/Cents"
+          },
+          "employer": {
+            "$ref": "#/components/schemas/Cents",
+            "description": "Of the money put in, employer contributions."
+          },
+          "from": {
+            "type": "string",
+            "format": "date",
+            "description": "The period's start (exclusive) and end (inclusive)."
+          },
+          "growth": {
+            "$ref": "#/components/schemas/Cents"
+          },
+          "net_worth": {
+            "$ref": "#/components/schemas/Cents"
+          },
+          "put_in": {
+            "$ref": "#/components/schemas/Cents"
+          },
+          "recorded": {
+            "type": "boolean",
+            "description": "False before the first recorded balance."
+          },
+          "to": {
+            "type": "string",
+            "format": "date"
+          },
+          "unsplit": {
+            "$ref": "#/components/schemas/Cents"
+          }
+        }
+      },
+      "ImportBatch": {
+        "type": "object",
+        "description": "A history import, which can be undone as a whole.",
+        "required": [
+          "id",
+          "imported_at",
+          "name",
+          "layout",
+          "check_ins"
+        ],
+        "properties": {
+          "check_ins": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Number of check-ins it created."
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "imported_at": {
+            "type": "string",
+            "description": "RFC 3339, local time."
+          },
+          "layout": {
+            "type": "string",
+            "description": "\"wide\" or \"long\" (see docs/IMPORT.md)."
+          },
+          "name": {
+            "type": "string",
+            "description": "The file name, as given."
+          }
+        }
+      },
+      "ImportResult": {
+        "type": "object",
+        "required": [
+          "saved",
+          "check_ins",
+          "balances",
+          "movements",
+          "flags"
+        ],
+        "properties": {
+          "balances": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "check_ins": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "flags": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Flag"
+            },
+            "description": "Things to look at; they don't stop the import."
+          },
+          "from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "First and last dates in the file."
+          },
+          "id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The import's id, for undoing it; null for a preview."
+          },
+          "movements": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "saved": {
+            "type": "boolean"
+          },
+          "to": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          }
+        }
+      },
+      "Limit": {
+        "type": "object",
+        "description": "A limit for a year, and whether CRA has published it.",
+        "required": [
+          "year",
+          "cents",
+          "official"
+        ],
+        "properties": {
+          "cents": {
+            "$ref": "#/components/schemas/Cents"
+          },
+          "official": {
+            "type": "boolean",
+            "description": "False for a year CRA hasn't published: estimated from the latest one."
+          },
+          "year": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "Line": {
+        "type": "object",
+        "description": "One line of a statement: a label key and an amount.",
+        "required": [
+          "item",
+          "cents",
+          "projected"
+        ],
+        "properties": {
+          "cents": {
+            "$ref": "#/components/schemas/Cents"
+          },
+          "item": {
+            "type": "string",
+            "description": "What the line is, for the UI to name: e.g. \"room_jan1\", \"contributions\"."
+          },
+          "projected": {
+            "type": "boolean",
+            "description": "True for a figure that isn't confirmed by CRA (projected or estimated)."
+          },
+          "year": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The year the line is about, when it isn't the statement's year."
+          }
+        }
+      },
+      "LoanDetails": {
+        "type": "object",
+        "required": [
+          "rate_pct",
+          "payment",
+          "frequency",
+          "compounding"
+        ],
+        "properties": {
+          "compounding": {
+            "$ref": "#/components/schemas/Compounding"
+          },
+          "frequency": {
+            "$ref": "#/components/schemas/Frequency"
+          },
+          "payment": {
+            "$ref": "#/components/schemas/Cents",
+            "description": "Payment per period, for the whole loan."
+          },
+          "rate_pct": {
+            "type": "string",
+            "description": "Nominal annual interest rate, percent."
+          }
+        }
+      },
+      "LoanEntry": {
+        "type": "object",
+        "required": [
+          "account_id",
+          "details"
+        ],
+        "properties": {
+          "account_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "details": {
+            "$ref": "#/components/schemas/LoanDetails"
+          }
+        }
+      },
+      "MonthSaved": {
+        "type": "object",
+        "required": [
+          "to"
+        ],
+        "properties": {
+          "employer": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Cents",
+                "description": "Of which, employer contributions. Null when `saved` is."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "saved": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Cents",
+                "description": "Savings that month: change in net worth less market growth and property\nrevaluation. Null when part of the change isn't split (imported history\nwithout money in/out) or nothing was recorded yet."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "to": {
+            "type": "string",
+            "format": "date"
+          }
+        }
       },
       "Movement": {
         "type": "object",
@@ -378,6 +1916,10 @@
             ],
             "format": "int64",
             "description": "For a transfer, the other account when it is tracked in Snowbank."
+          },
+          "employer": {
+            "type": "boolean",
+            "description": "A contribution made by an employer (a group RRSP, say)."
           },
           "kind": {
             "$ref": "#/components/schemas/MovementKind"
@@ -431,6 +1973,36 @@
           "kind"
         ],
         "properties": {
+          "as_of": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "Date of the opening balance. Defaults to today."
+          },
+          "balance": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Cents",
+                "description": "Opening balance for the whole account. It joins the check-in already\non `as_of`, if any, so setting up several accounts makes one check-in."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "colour": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AccountColour",
+                "description": "Defaults to the first colour no account uses yet."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "kind": {
             "$ref": "#/components/schemas/AccountKind"
           },
@@ -489,24 +2061,552 @@
           }
         }
       },
+      "Pace": {
+        "type": "object",
+        "required": [
+          "months",
+          "average_months",
+          "saved_this_year",
+          "assumptions",
+          "defaults",
+          "guidelines",
+          "projection"
+        ],
+        "properties": {
+          "age_at_end": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The user's age at the end of the projection, when the birth year is known."
+          },
+          "assumptions": {
+            "$ref": "#/components/schemas/Assumptions",
+            "description": "The assumptions used, and the defaults they start from."
+          },
+          "average": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Cents",
+                "description": "Average saved per month over the last 12 months with savings data."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "average_employer": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Cents",
+                "description": "Of the average, employer contributions per month."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "average_months": {
+            "type": "integer",
+            "description": "How many months the average uses (up to 12).",
+            "minimum": 0
+          },
+          "defaults": {
+            "$ref": "#/components/schemas/Assumptions"
+          },
+          "guidelines": {
+            "$ref": "#/components/schemas/Guidelines"
+          },
+          "months": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MonthSaved"
+            }
+          },
+          "projection": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProjectionPoint"
+            },
+            "description": "Net worth now, then once a year."
+          },
+          "saved_this_year": {
+            "$ref": "#/components/schemas/Cents",
+            "description": "Saved this calendar year, in months with savings data."
+          }
+        }
+      },
+      "Payoff": {
+        "type": "object",
+        "required": [
+          "account_id",
+          "details",
+          "balance",
+          "as_of",
+          "first_balance",
+          "first_as_of"
+        ],
+        "properties": {
+          "account_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "as_of": {
+            "type": "string",
+            "format": "date"
+          },
+          "balance": {
+            "$ref": "#/components/schemas/Cents",
+            "description": "Latest recorded balance (whole loan) and its date."
+          },
+          "details": {
+            "$ref": "#/components/schemas/LoanDetails"
+          },
+          "first_as_of": {
+            "type": "string",
+            "format": "date"
+          },
+          "first_balance": {
+            "$ref": "#/components/schemas/Cents",
+            "description": "The first recorded balance, for progress."
+          },
+          "interest_left": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Cents",
+                "description": "Interest still to pay at this rate and payment."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "payments_left": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "payoff_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "Projected date of the last payment; null when the payment doesn't cover\nthe interest, so the loan is never paid off."
+          }
+        }
+      },
+      "Pool": {
+        "type": "string",
+        "enum": [
+          "tfsa",
+          "rrsp",
+          "fhsa"
+        ]
+      },
+      "Profile": {
+        "type": "object",
+        "description": "The user's profile.",
+        "required": [
+          "province"
+        ],
+        "properties": {
+          "birth_year": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "first_fhsa_year": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The year the first FHSA was opened; FHSA room starts that year."
+          },
+          "province": {
+            "type": "string",
+            "description": "Two-letter province or territory code, e.g. QC."
+          }
+        }
+      },
+      "ProjectionPoint": {
+        "type": "object",
+        "required": [
+          "date",
+          "net_worth"
+        ],
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "net_worth": {
+            "$ref": "#/components/schemas/Cents",
+            "description": "Net worth in today's dollars, pre-tax."
+          }
+        }
+      },
       "Provenance": {
         "type": "string",
         "enum": [
           "recorded"
         ]
       },
+      "RoomEffect": {
+        "type": "object",
+        "required": [
+          "pool",
+          "year",
+          "contributions",
+          "available_before",
+          "available_after"
+        ],
+        "properties": {
+          "available_after": {
+            "$ref": "#/components/schemas/Cents"
+          },
+          "available_before": {
+            "$ref": "#/components/schemas/Cents"
+          },
+          "contributions": {
+            "$ref": "#/components/schemas/Cents",
+            "description": "Contributions in this check-in that use the pool's room."
+          },
+          "pool": {
+            "$ref": "#/components/schemas/Pool"
+          },
+          "year": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The room year it counts against."
+          }
+        }
+      },
+      "RoomReport": {
+        "type": "object",
+        "required": [
+          "as_of",
+          "limits_source"
+        ],
+        "properties": {
+          "as_of": {
+            "type": "string",
+            "format": "date"
+          },
+          "fhsa": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Statement"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "limits_source": {
+            "type": "string",
+            "description": "Where the yearly limits come from."
+          },
+          "rrsp": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Statement"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tfsa": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Statement"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "RoomSource": {
+        "type": "string",
+        "enum": [
+          "my_account",
+          "noa",
+          "manual"
+        ]
+      },
+      "RoomStart": {
+        "type": "object",
+        "description": "A starting point for a pool, copied from CRA.",
+        "required": [
+          "pool",
+          "year",
+          "room",
+          "source"
+        ],
+        "properties": {
+          "entered_on": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "When it was entered (YYYY-MM-DD)."
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "lifetime_before": {
+            "$ref": "#/components/schemas/Cents",
+            "description": "FHSA only: lifetime contributions made before `year`."
+          },
+          "pool": {
+            "$ref": "#/components/schemas/Pool"
+          },
+          "room": {
+            "$ref": "#/components/schemas/Cents"
+          },
+          "source": {
+            "$ref": "#/components/schemas/RoomSource"
+          },
+          "unrecorded_contributions": {
+            "$ref": "#/components/schemas/Cents",
+            "description": "Contributions made since the starting point that aren't recorded in Snowbank."
+          },
+          "unrecorded_withdrawals": {
+            "$ref": "#/components/schemas/Cents",
+            "description": "TFSA only: withdrawals made since the starting point that aren't recorded in Snowbank."
+          },
+          "unused": {
+            "$ref": "#/components/schemas/Cents",
+            "description": "RRSP only: unused contributions on the same NOA."
+          },
+          "year": {
+            "type": "integer",
+            "format": "int32",
+            "description": "TFSA: room on 1 January of this year. RRSP: deduction limit for this\nyear (from the previous year's NOA). FHSA: participation room for this year."
+          }
+        }
+      },
+      "RoomStartResult": {
+        "type": "object",
+        "required": [
+          "start"
+        ],
+        "properties": {
+          "difference": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Cents"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "projected": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Cents",
+                "description": "What Snowbank had projected for the same figure, before this starting\npoint, and the difference (entered - projected). Null when there was no projection."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "start": {
+            "$ref": "#/components/schemas/RoomStart"
+          }
+        }
+      },
+      "RoomState": {
+        "type": "string",
+        "enum": [
+          "ok",
+          "cushion",
+          "over"
+        ]
+      },
+      "Statement": {
+        "type": "object",
+        "description": "A pool's room, written as a statement that adds up.",
+        "required": [
+          "pool",
+          "year",
+          "start",
+          "lines",
+          "room",
+          "contributions",
+          "available",
+          "state",
+          "accounts",
+          "by_account",
+          "transfers_in",
+          "transfers_in_count",
+          "next",
+          "years"
+        ],
+        "properties": {
+          "accounts": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Accounts that draw on the pool."
+          },
+          "available": {
+            "$ref": "#/components/schemas/Cents",
+            "description": "room - contributions."
+          },
+          "by_account": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AccountContributions"
+            },
+            "description": "Contributions counted against `room`, by account (unrecorded ones aren't listed)."
+          },
+          "contributions": {
+            "$ref": "#/components/schemas/Cents",
+            "description": "Contributions counted against `room`."
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Line"
+            },
+            "description": "Room for the year, from the start onwards, before this year's contributions."
+          },
+          "next": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Line"
+            },
+            "description": "Figures beyond today, in pencil: e.g. room on 1 January next year."
+          },
+          "pool": {
+            "$ref": "#/components/schemas/Pool"
+          },
+          "room": {
+            "$ref": "#/components/schemas/Cents"
+          },
+          "start": {
+            "$ref": "#/components/schemas/RoomStart",
+            "description": "The starting point it is computed from."
+          },
+          "state": {
+            "$ref": "#/components/schemas/RoomState"
+          },
+          "transfers_in": {
+            "$ref": "#/components/schemas/Cents",
+            "description": "Direct transfers in during the period: they use no room."
+          },
+          "transfers_in_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "year": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "years": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/YearRow"
+            },
+            "description": "Year by year from the start (TFSA and FHSA)."
+          }
+        }
+      },
       "Status": {
         "type": "object",
         "required": [
-          "warnings"
+          "warnings",
+          "data_folder",
+          "backups_folder",
+          "folder_choice_saved"
         ],
         "properties": {
+          "backups_folder": {
+            "type": "string"
+          },
+          "data_folder": {
+            "type": "string",
+            "description": "The data folder, with \"~\" for the home folder."
+          },
+          "folder_choice_saved": {
+            "type": "boolean",
+            "description": "False when SNOWBANK_DATA sets the folder: a folder chosen in the app\nthen lasts only until the server restarts."
+          },
+          "last_backup": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the newest backup was taken; null if there is none yet."
+          },
           "warnings": {
             "type": "array",
             "items": {
               "type": "string"
             },
             "description": "Problems the user should know about, such as a synced data folder."
+          }
+        }
+      },
+      "YearRow": {
+        "type": "object",
+        "required": [
+          "year",
+          "room",
+          "carried_in",
+          "restored",
+          "limit",
+          "contributions",
+          "withdrawals",
+          "left"
+        ],
+        "properties": {
+          "carried_in": {
+            "$ref": "#/components/schemas/Cents",
+            "description": "TFSA: room carried in from the year before (room - limit - restored)."
+          },
+          "contributions": {
+            "$ref": "#/components/schemas/Cents"
+          },
+          "left": {
+            "$ref": "#/components/schemas/Cents",
+            "description": "Room left at the end of the year (or today, for the current year)."
+          },
+          "limit": {
+            "$ref": "#/components/schemas/Limit"
+          },
+          "restored": {
+            "$ref": "#/components/schemas/Cents",
+            "description": "TFSA: the previous year's withdrawals, back as room on 1 January."
+          },
+          "room": {
+            "$ref": "#/components/schemas/Cents",
+            "description": "TFSA: room on 1 January. FHSA: participation room for the year."
+          },
+          "withdrawals": {
+            "$ref": "#/components/schemas/Cents"
+          },
+          "year": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       }

@@ -1,8 +1,8 @@
 use std::env;
-use std::path::PathBuf;
 
-/// Settings come from environment variables:
-/// SNOWBANK_DATA (data folder), SNOWBANK_BACKUPS (backups folder), SNOWBANK_PORT.
+/// Settings come from environment variables: SNOWBANK_DATA (data folder;
+/// otherwise the folder chosen in the app, else ~/.local/share/snowbank),
+/// SNOWBANK_BACKUPS (backups folder), SNOWBANK_PORT.
 /// `snowbank openapi` prints the API description and exits.
 #[tokio::main]
 async fn main() {
@@ -10,12 +10,8 @@ async fn main() {
         print!("{}", server::openapi_json());
         return;
     }
-    let data = env::var_os("SNOWBANK_DATA")
-        .map(PathBuf::from)
-        .unwrap_or_else(default_data_dir);
-    let backups = env::var_os("SNOWBANK_BACKUPS")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| data.join("backups"));
+    let data = server::settings::data_dir();
+    let backups = server::settings::backups_dir(&data);
     let port: u16 = env::var("SNOWBANK_PORT")
         .ok()
         .map(|p| p.parse().expect("SNOWBANK_PORT must be a port number"))
@@ -39,12 +35,4 @@ async fn main() {
         });
     println!("Snowbank: http://127.0.0.1:{port}  (data: {})", data.display());
     axum::serve(listener, server::app(store)).await.unwrap();
-}
-
-fn default_data_dir() -> PathBuf {
-    env::var_os("XDG_DATA_HOME")
-        .map(PathBuf::from)
-        .or_else(|| env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
-        .expect("Set SNOWBANK_DATA or HOME")
-        .join("snowbank")
 }

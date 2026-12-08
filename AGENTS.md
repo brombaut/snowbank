@@ -22,11 +22,20 @@ default to branch first. The decision is reviewed when Alpha is done.
 Design and stack: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
 ```bash
-(cd ui && npm install && npm run build)   # UI: svelte-check, then Vite into ui/dist
+scripts/run.sh                            # build the UI, then serve UI + API on http://127.0.0.1:4310
 cargo test                                # end-to-end scenarios (crates/server/tests)
-cargo run --release                       # serves UI + API on http://127.0.0.1:4310
 (cd ui && npm run dev)                    # UI with hot reload; proxies /api to :4310
+
+# A demo on its own data folder, with synthetic history (examples/demo):
+SNOWBANK_DATA=~/snowbank-demo SNOWBANK_PORT=4311 scripts/run.sh
+scripts/demo.sh http://127.0.0.1:4311
 ```
+
+Data folder, schema contract, backups and restore: [`docs/DATA.md`](docs/DATA.md).
+Import layouts: [`docs/IMPORT.md`](docs/IMPORT.md). UI screens follow the
+mocks in [`docs/design/screens/`](docs/design/screens/README.md). Yearly
+figures (CRA limits, projection assumptions) are data files in
+`crates/engine/data/`, each naming its source.
 
 Settings are environment variables: `SNOWBANK_DATA` (data folder,
 default `~/.local/share/snowbank`), `SNOWBANK_BACKUPS` (default

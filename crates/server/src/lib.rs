@@ -1,13 +1,17 @@
 //! JSON API and the embedded web UI.
 
+mod import;
+pub mod settings;
+
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, Query, State};
 use axum::http::{StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::{any, delete, get, patch};
 use axum::{Json, Router};
-use chrono::NaiveDate;
-use engine::{Account, AccountKind, Cents, Flag, Movement, NetWorth};
+use chrono::{Datelike, NaiveDate};
+use engine::room::{Pool, RoomReport, RoomStart, RoomState};
+use engine::{Account, AccountBalance, AccountColour, AccountKind, Cents, ChangeReport, CheckIn, Flag, FlagCode, HistoryPoint, ImportBatch, Movement, NetWorth, Profile};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
@@ -20,11 +24,27 @@ pub type AppState = Arc<Mutex<Store>>;
 pub fn app(store: Store) -> Router {
     Router::new()
         .route("/api/accounts", get(list_accounts).post(add_account))
-        .route("/api/check-ins", post(add_check_in))
+        .route("/api/accounts/{id}", patch(update_account))
+        .route("/api/check-ins", get(list_check_ins).post(add_check_in))
+        .route("/api/check-ins/{id}", delete(delete_check_in))
+        .route("/api/imports", get(list_imports).post(add_import))
+        .route("/api/imports/{id}", delete(delete_import))
         .route("/api/net-worth", get(net_worth))
+        .route("/api/change", get(change))
+        .route("/api/history", get(history))
+        .route("/api/pace", get(pace))
+        .route("/api/profile", get(get_profile).put(put_profile))
+        .route("/api/loans", get(list_loans))
+        .route("/api/export", get(export_json))
+        .route("/api/export/records.csv", get(export_csv))
+        .route("/api/accounts/{id}/loan", axum::routing::put(set_loan))
+        .route("/api/room", get(room))
+        .route("/api/room-starts", get(list_room_starts).post(add_room_start))
+        .route("/api/room-starts/{id}", delete(delete_room_start))
         .route("/api/status", get(status))
+        .route("/api/data-folder", axum::routing::put(set_data_folder))
         .route("/api/openapi.json", get(|| async { Json(ApiDoc::openapi()) }))
-        .route("/api/{*rest}", get(api_not_found).post(api_not_found))
+        .route("/api/{*rest}", any(api_not_found))
         .fallback(get(ui))
         .with_state(Arc::new(Mutex::new(store)))
 }
@@ -32,7 +52,7 @@ pub fn app(store: Store) -> Router {
 #[derive(OpenApi)]
 #[openapi(
     info(title = "Snowbank API", description = "Local API of a Snowbank server. Amounts are integer cents; dates are YYYY-MM-DD."),
-    paths(list_accounts, add_account, add_check_in, net_worth, status)
+    paths(list_accounts, add_account, update_account, list_check_ins, add_check_in, delete_check_in, list_imports, add_import, delete_import, net_worth, change, history, pace, get_profile, put_profile, list_loans, set_loan, export_json, export_csv, room, list_room_starts, add_room_start, delete_room_start, status, set_data_folder)
 )]
 pub struct ApiDoc;
 
@@ -71,6 +91,10 @@ fn bad(msg: impl Into<String>) -> ApiError {
     ApiError(StatusCode::BAD_REQUEST, msg.into())
 }
 
+fn not_found(msg: impl Into<String>) -> ApiError {
+    ApiError(StatusCode::NOT_FOUND, msg.into())
+}
+
 type ApiResult<T> = Result<T, ApiError>;
 
 async fn api_not_found(Path(rest): Path<String>) -> ApiError {
@@ -91,6 +115,13 @@ struct NewAccount {
     /// typical joint account.
     #[serde(default = "full_share")]
     share_pct: u8,
+    /// Defaults to the first colour no account uses yet.
+    colour: Option<AccountColour>,
+    /// Opening balance for the whole account. It joins the check-in already
+    /// on `as_of`, if any, so setting up several accounts makes one check-in.
+    balance: Option<Cents>,
+    /// Date of the opening balance. Defaults to today.
+    as_of: Option<NaiveDate>,
 }
 
 fn full_share() -> u8 {
@@ -114,8 +145,80 @@ async fn add_account(
     if !(1..=100).contains(&body.share_pct) {
         return Err(bad("Ownership share must be between 1 and 100 percent."));
     }
-    let account = s.lock().unwrap().add_account(name, body.kind, body.share_pct)?;
+    let mut store = s.lock().unwrap();
+    let colour = match body.colour {
+        Some(c) => c,
+        None => AccountColour::next(&store.accounts()?),
+    };
+    let account = store.add_account(name, body.kind, body.share_pct, colour)?;
+    if let Some(cents) = body.balance {
+        let as_of = body.as_of.unwrap_or_else(|| chrono::Local::now().date_naive());
+        store.add_opening_balance(account.id, as_of, cents)?;
+    }
     Ok((StatusCode::CREATED, Json(account)))
+}
+
+#[derive(Deserialize, ToSchema)]
+struct AccountChanges {
+    name: Option<String>,
+    /// The user's share in percent, 1 to 100.
+    share_pct: Option<u8>,
+    colour: Option<AccountColour>,
+}
+
+/// Renames an account or changes its share or colour. Leave out what doesn't change.
+#[utoipa::path(patch, path = "/api/accounts/{id}", request_body = AccountChanges, responses(
+    (status = 200, body = Account),
+    (status = 400, body = ErrorBody),
+    (status = 404, body = ErrorBody),
+))]
+async fn update_account(
+    State(s): State<AppState>,
+    Path(id): Path<i64>,
+    body: Result<Json<AccountChanges>, JsonRejection>,
+) -> ApiResult<Json<Account>> {
+    let Json(body) = body?;
+    let store = s.lock().unwrap();
+    let Some(mut account) = store.accounts()?.into_iter().find(|a| a.id == id) else {
+        return Err(not_found(format!("No account with id {id}.")));
+    };
+    if let Some(name) = body.name {
+        let name = name.trim();
+        if name.is_empty() {
+            return Err(bad("Account name can't be empty."));
+        }
+        account.name = name.to_owned();
+    }
+    if let Some(pct) = body.share_pct {
+        if !(1..=100).contains(&pct) {
+            return Err(bad("Ownership share must be between 1 and 100 percent."));
+        }
+        account.share_pct = pct;
+    }
+    if let Some(colour) = body.colour {
+        account.colour = colour;
+    }
+    store.update_account(&account)?;
+    Ok(Json(account))
+}
+
+/// All check-ins, oldest first, with their balances and money moved.
+#[utoipa::path(get, path = "/api/check-ins", responses((status = 200, body = Vec<CheckIn>)))]
+async fn list_check_ins(State(s): State<AppState>) -> ApiResult<Json<Vec<CheckIn>>> {
+    Ok(Json(s.lock().unwrap().check_ins()?))
+}
+
+/// Deletes a check-in with its balances and money moved.
+#[utoipa::path(delete, path = "/api/check-ins/{id}", responses(
+    (status = 204, description = "Deleted"),
+    (status = 404, body = ErrorBody),
+))]
+async fn delete_check_in(State(s): State<AppState>, Path(id): Path<i64>) -> ApiResult<StatusCode> {
+    if s.lock().unwrap().delete_check_in(id)? {
+        Ok(StatusCode::NO_CONTENT)
+    } else {
+        Err(not_found(format!("No check-in with id {id}.")))
+    }
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -154,6 +257,10 @@ struct CheckInResult {
     before: NetWorth,
     /// Net worth on the check-in date with it.
     after: NetWorth,
+    /// Change from the previous check-in to this one, with it.
+    change: ChangeReport,
+    /// For each pool this check-in contributes to: available room before and after it.
+    room: Vec<RoomEffect>,
 }
 
 /// Records a check-in: balances for the accounts that changed. With
@@ -169,74 +276,195 @@ async fn add_check_in(
     body: Result<Json<NewCheckIn>, JsonRejection>,
 ) -> ApiResult<(StatusCode, Json<CheckInResult>)> {
     let Json(body) = body?;
-    if body.balances.is_empty() {
-        return Err(bad("A check-in needs at least one balance."));
-    }
+    let balances: Vec<AccountBalance> = body
+        .balances
+        .iter()
+        .map(|b| AccountBalance { account_id: b.account_id, cents: b.cents, movements_recorded: true })
+        .collect();
     let mut store = s.lock().unwrap();
     let accounts = store.accounts()?;
-    let mut seen = HashSet::new();
-    for b in &body.balances {
-        if !accounts.iter().any(|a| a.id == b.account_id) {
-            return Err(bad(format!("No account with id {}.", b.account_id)));
-        }
-        if !seen.insert(b.account_id) {
-            return Err(bad(format!(
-                "Account {} appears twice in this check-in.",
-                b.account_id
-            )));
-        }
-    }
-    for m in &body.movements {
-        let Some(account) = accounts.iter().find(|a| a.id == m.account_id) else {
-            return Err(bad(format!("No account with id {}.", m.account_id)));
-        };
-        if !account.kind.tracks_movements() {
-            return Err(bad(format!(
-                "Money in and out is recorded only for investment and registered accounts; {} isn't one.",
-                account.name
-            )));
-        }
-        if !seen.contains(&m.account_id) {
-            return Err(bad(format!(
-                "Record {}'s balance in this check-in along with the money moved.",
-                account.name
-            )));
-        }
-        if m.cents.0 <= 0 {
-            return Err(bad(format!(
-                "Amounts moved must be positive; the kind gives the direction ({}).",
-                account.name
-            )));
-        }
-        if let Some(c) = m.counterpart_account_id {
-            if !m.kind.is_transfer() {
-                return Err(bad("Only a transfer can name another account."));
-            }
-            if c == m.account_id || !accounts.iter().any(|a| a.id == c) {
-                return Err(bad(format!("Transfer counterpart {c} isn't another account.")));
-            }
-        }
-    }
+    validate_check_in(&accounts, &balances, &body.movements).map_err(bad)?;
 
     let pairs: Vec<(i64, Cents)> = body.balances.iter().map(|b| (b.account_id, b.cents)).collect();
-    let mut balances = store.balances()?;
-    let flags = engine::check_in_flags(&accounts, &balances, body.date, &pairs, &body.movements);
-    let before = engine::net_worth(&accounts, &balances, body.date);
-    // Appended last, so the new balances win over any on the same date.
-    balances.extend(body.balances.iter().map(|b| engine::Balance {
-        account_id: b.account_id,
-        date: body.date,
-        cents: b.cents,
-    }));
-    let after = engine::net_worth(&accounts, &balances, body.date);
+    let mut check_ins = store.check_ins()?;
+    let recorded = engine::balances_of(&check_ins);
+    let flags = engine::check_in_flags(&accounts, &recorded, body.date, &pairs, &body.movements);
+    let before = engine::net_worth(&accounts, &recorded, body.date);
+    let previous = check_ins.iter().map(|c| c.date).filter(|d| *d < body.date).max();
 
-    let mut res = CheckInResult { saved: false, id: None, flags, before, after };
+    // The newest check-in on its date, so its balances win over any on the same date.
+    let at = check_ins.partition_point(|c| c.date <= body.date);
+    check_ins.insert(at, CheckIn {
+        id: 0,
+        date: body.date,
+        import_batch_id: None,
+        balances: balances.clone(),
+        movements: body.movements.clone(),
+    });
+    let after = engine::net_worth(&accounts, &engine::balances_of(&check_ins), body.date);
+    let mut flags = flags;
+    flags.extend(engine::redeposit_flags(&accounts, &store.check_ins()?, body.date, &body.movements));
+    let (room_flags, room) = room_effects(&store, &accounts, &store.check_ins()?, &check_ins, body.date)?;
+    flags.extend(room_flags);
+    let change = engine::change_report(&accounts, &check_ins, previous.unwrap_or(body.date), body.date);
+
+    let mut res = CheckInResult { saved: false, id: None, flags, before, after, change, room };
     if q.preview {
         return Ok((StatusCode::OK, Json(res)));
     }
-    res.id = Some(store.add_check_in(body.date, &pairs, &body.movements)?);
+    res.id = Some(store.add_check_in(body.date, None, &balances, &body.movements)?);
     res.saved = true;
     Ok((StatusCode::CREATED, Json(res)))
+}
+
+#[derive(Deserialize, IntoParams)]
+struct ImportQuery {
+    /// "wide" or "long" (see docs/IMPORT.md).
+    layout: String,
+    /// The file name, to recognise the import later.
+    name: Option<String>,
+    /// Check the file and return the result without saving.
+    #[serde(default)]
+    preview: bool,
+}
+
+#[derive(Serialize, ToSchema)]
+struct ImportResult {
+    saved: bool,
+    /// The import's id, for undoing it; null for a preview.
+    id: Option<i64>,
+    check_ins: usize,
+    balances: usize,
+    movements: usize,
+    /// First and last dates in the file.
+    from: Option<NaiveDate>,
+    to: Option<NaiveDate>,
+    /// Things to look at; they don't stop the import.
+    flags: Vec<Flag>,
+}
+
+/// Imports history from a CSV file (the request body), in the wide or long
+/// layout. The accounts must exist already. With `preview=true`, checks the
+/// file and returns the result without saving.
+#[utoipa::path(post, path = "/api/imports", params(ImportQuery),
+    request_body(content = String, content_type = "text/csv"),
+    responses(
+        (status = 201, description = "Imported", body = ImportResult),
+        (status = 200, description = "Preview, not saved", body = ImportResult),
+        (status = 400, body = ErrorBody),
+    ))]
+async fn add_import(State(s): State<AppState>, Query(q): Query<ImportQuery>, text: String) -> ApiResult<(StatusCode, Json<ImportResult>)> {
+    let mut store = s.lock().unwrap();
+    let accounts = store.accounts()?;
+    let parsed = match q.layout.as_str() {
+        "wide" => import::wide(&text, &accounts),
+        "long" => import::long(&text, &accounts),
+        other => Err(format!("“{other}” is not a layout; use wide or long.")),
+    }
+    .map_err(bad)?;
+    if parsed.is_empty() {
+        return Err(bad("The file has no balances."));
+    }
+
+    let mut recorded = engine::balances_of(&store.check_ins()?);
+    let mut flags = vec![];
+    for (row, c) in &parsed {
+        validate_check_in(&accounts, &c.balances, &c.movements).map_err(|e| bad(format!("Row {row} ({}): {e}", c.date)))?;
+        let pairs: Vec<(i64, Cents)> = c.balances.iter().map(|b| (b.account_id, b.cents)).collect();
+        for mut f in engine::check_in_flags(&accounts, &recorded, c.date, &pairs, &c.movements) {
+            // Without money in/out data, a large change is expected, not suspicious.
+            let unsplit = c.balances.iter().any(|b| Some(b.account_id) == f.account_id && !b.movements_recorded);
+            if f.code == FlagCode::LargeChange && unsplit {
+                continue;
+            }
+            f.message = format!("{}: {}", c.date, f.message);
+            flags.push(f);
+        }
+        recorded.extend(c.balances.iter().map(|b| engine::Balance { account_id: b.account_id, date: c.date, cents: b.cents }));
+    }
+
+    let check_ins: Vec<engine::NewCheckIn> = parsed.into_iter().map(|(_, c)| c).collect();
+    let mut res = ImportResult {
+        saved: false,
+        id: None,
+        check_ins: check_ins.len(),
+        balances: check_ins.iter().map(|c| c.balances.len()).sum(),
+        movements: check_ins.iter().map(|c| c.movements.len()).sum(),
+        from: check_ins.first().map(|c| c.date),
+        to: check_ins.last().map(|c| c.date),
+        flags,
+    };
+    if q.preview {
+        return Ok((StatusCode::OK, Json(res)));
+    }
+    let name = q.name.unwrap_or_else(|| "history.csv".into());
+    res.id = Some(store.add_import(&name, &q.layout, &check_ins)?);
+    res.saved = true;
+    Ok((StatusCode::CREATED, Json(res)))
+}
+
+/// History imports, newest first.
+#[utoipa::path(get, path = "/api/imports", responses((status = 200, body = Vec<ImportBatch>)))]
+async fn list_imports(State(s): State<AppState>) -> ApiResult<Json<Vec<ImportBatch>>> {
+    Ok(Json(s.lock().unwrap().imports()?))
+}
+
+/// Undoes an import: deletes the check-ins it created.
+#[utoipa::path(delete, path = "/api/imports/{id}", responses(
+    (status = 204, description = "Undone"),
+    (status = 404, body = ErrorBody),
+))]
+async fn delete_import(State(s): State<AppState>, Path(id): Path<i64>) -> ApiResult<StatusCode> {
+    if s.lock().unwrap().delete_import(id)? {
+        Ok(StatusCode::NO_CONTENT)
+    } else {
+        Err(not_found(format!("No import with id {id}.")))
+    }
+}
+
+/// Checks a check-in against the accounts, in the user's terms.
+pub(crate) fn validate_check_in(accounts: &[Account], balances: &[AccountBalance], movements: &[Movement]) -> Result<(), String> {
+    let mut seen = HashSet::new();
+    for b in balances {
+        let Some(account) = accounts.iter().find(|a| a.id == b.account_id) else {
+            return Err(format!("No account with id {}.", b.account_id));
+        };
+        if !seen.insert(b.account_id) {
+            return Err(format!("{} appears twice in this check-in.", account.name));
+        }
+    }
+    for m in movements {
+        let Some(account) = accounts.iter().find(|a| a.id == m.account_id) else {
+            return Err(format!("No account with id {}.", m.account_id));
+        };
+        if !account.kind.tracks_movements() {
+            return Err(format!(
+                "Money in and out is recorded only for investment, registered and property accounts; {} isn't one.",
+                account.name
+            ));
+        }
+        if !seen.contains(&m.account_id) {
+            return Err(format!("Record {}'s balance in this check-in along with the money moved.", account.name));
+        }
+        if m.cents.0 <= 0 {
+            return Err(format!("Amounts moved must be positive; the kind gives the direction ({}).", account.name));
+        }
+        if m.employer && m.kind != engine::MovementKind::Contribution {
+            return Err("Only a contribution can be marked as made by an employer.".into());
+        }
+        if let Some(c) = m.counterpart_account_id {
+            if !m.kind.is_transfer() {
+                return Err("Only a transfer can name another account.".into());
+            }
+            if c == m.account_id || !accounts.iter().any(|a| a.id == c) {
+                return Err(format!("Transfer counterpart {c} isn't another account."));
+            }
+        }
+    }
+    if balances.is_empty() {
+        return Err("A check-in needs at least one balance.".into());
+    }
+    Ok(())
 }
 
 #[derive(Deserialize, IntoParams)]
@@ -250,20 +478,418 @@ struct AsOf {
 async fn net_worth(State(s): State<AppState>, Query(q): Query<AsOf>) -> ApiResult<Json<NetWorth>> {
     let as_of = q.as_of.unwrap_or_else(|| chrono::Local::now().date_naive());
     let store = s.lock().unwrap();
-    Ok(Json(engine::net_worth(&store.accounts()?, &store.balances()?, as_of)))
+    let balances = engine::balances_of(&store.check_ins()?);
+    Ok(Json(engine::net_worth(&store.accounts()?, &balances, as_of)))
+}
+
+#[derive(Deserialize, IntoParams)]
+struct Period {
+    /// Defaults to the check-in before `to`.
+    from: Option<NaiveDate>,
+    /// Defaults to the latest check-in (today if there is none).
+    to: Option<NaiveDate>,
+}
+
+/// Net worth change over a period, split into money put in and market growth.
+#[utoipa::path(get, path = "/api/change", params(Period), responses((status = 200, body = ChangeReport)))]
+async fn change(State(s): State<AppState>, Query(q): Query<Period>) -> ApiResult<Json<ChangeReport>> {
+    let store = s.lock().unwrap();
+    let check_ins = store.check_ins()?;
+    let today = chrono::Local::now().date_naive();
+    let to = q.to.unwrap_or_else(|| check_ins.iter().map(|c| c.date).filter(|d| *d <= today).max().unwrap_or(today));
+    let from = q
+        .from
+        .unwrap_or_else(|| check_ins.iter().map(|c| c.date).filter(|d| *d < to).max().unwrap_or(to));
+    if from > to {
+        return Err(bad(format!("The period starts ({from}) after it ends ({to}).")));
+    }
+    Ok(Json(engine::change_report(&store.accounts()?, &check_ins, from, to)))
+}
+
+#[derive(Deserialize, IntoParams)]
+struct HistoryQuery {
+    /// Number of months, 1 to 120. Defaults to 12.
+    months: Option<u32>,
+    /// The last month ends here (month to date). Defaults to today.
+    to: Option<NaiveDate>,
+}
+
+/// Month by month: net worth at each month end and where each month's change
+/// came from. The last month runs to `to`.
+#[utoipa::path(get, path = "/api/history", params(HistoryQuery), responses((status = 200, body = Vec<HistoryPoint>), (status = 400, body = ErrorBody)))]
+async fn history(State(s): State<AppState>, Query(q): Query<HistoryQuery>) -> ApiResult<Json<Vec<HistoryPoint>>> {
+    let months = q.months.unwrap_or(12);
+    if !(1..=120).contains(&months) {
+        return Err(bad("months must be between 1 and 120."));
+    }
+    let to = q.to.unwrap_or_else(|| chrono::Local::now().date_naive());
+    // Month ends going back from `to`: the end of each earlier month, then `to`.
+    let first_of_month = to.with_day(1).expect("day 1 exists");
+    let mut ends: Vec<NaiveDate> = (1..=months)
+        .map(|i| first_of_month - chrono::Months::new(i - 1) - chrono::Days::new(1))
+        .collect();
+    ends.reverse();
+    if ends.last() != Some(&to) {
+        ends.push(to);
+    }
+    let store = s.lock().unwrap();
+    Ok(Json(engine::history(&store.accounts()?, &store.check_ins()?, &ends)))
+}
+
+#[derive(Deserialize, IntoParams)]
+struct PaceQuery {
+    /// Asset mix for the default return: conservative, balanced (default), growth, all_equity.
+    mix: Option<engine::pace::AssetMix>,
+    /// Overrides, in percent a year: return before fees, fees, inflation.
+    return_pct: Option<rust_decimal::Decimal>,
+    fees_pct: Option<rust_decimal::Decimal>,
+    inflation_pct: Option<rust_decimal::Decimal>,
+    /// Saved per month in today's dollars, in cents. Defaults to the 12-month average.
+    monthly_savings: Option<Cents>,
+    /// Years to project, 1 to 60. Defaults to age 65 with a birth year in the profile, else 25.
+    years: Option<u32>,
+    /// Defaults to today.
+    as_of: Option<NaiveDate>,
+}
+
+/// Savings pace: saved each month (measured from balances), the 12-month
+/// average, and net worth projected at that pace in today's dollars, pre-tax.
+#[utoipa::path(get, path = "/api/pace", params(PaceQuery), responses((status = 200, body = engine::pace::Pace), (status = 400, body = ErrorBody)))]
+async fn pace(State(s): State<AppState>, Query(q): Query<PaceQuery>) -> ApiResult<Json<engine::pace::Pace>> {
+    if q.years.is_some_and(|y| !(1..=60).contains(&y)) {
+        return Err(bad("years must be between 1 and 60."));
+    }
+    let today = q.as_of.unwrap_or_else(|| chrono::Local::now().date_naive());
+    let store = s.lock().unwrap();
+    let (accounts, check_ins) = (store.accounts()?, store.check_ins()?);
+    let last_check_in = check_ins.iter().map(|c| c.date).filter(|d| *d <= today).max();
+    // Month ends over the last 24 months, then today.
+    let first_of_month = today.with_day(1).expect("day 1 exists");
+    let mut ends: Vec<NaiveDate> = (1..=25u32).map(|i| first_of_month - chrono::Months::new(i - 1) - chrono::Days::new(1)).collect();
+    ends.reverse();
+    ends.push(today);
+    let history = engine::history(&accounts, &check_ins, &ends);
+    let now = engine::net_worth(&accounts, &engine::balances_of(&check_ins), today);
+    let o = engine::pace::Overrides {
+        mix: q.mix,
+        return_pct: q.return_pct,
+        fees_pct: q.fees_pct,
+        inflation_pct: q.inflation_pct,
+        monthly_savings: q.monthly_savings,
+        years: q.years,
+        birth_year: store.profile()?.birth_year,
+    };
+    Ok(Json(engine::pace::pace(&history, last_check_in, &now, &o)))
+}
+
+#[derive(Serialize, ToSchema)]
+struct RoomEffect {
+    pool: Pool,
+    /// The room year it counts against.
+    year: i32,
+    /// Contributions in this check-in that use the pool's room.
+    contributions: Cents,
+    available_before: Cents,
+    available_after: Cents,
+}
+
+/// Room before and after the new check-ins for each pool they contribute to,
+/// and over-contribution flags for pools pushed past the limit (zero, or the
+/// $2,000 allowance for the RRSP).
+fn room_effects(store: &storage::Store, accounts: &[Account], before: &[CheckIn], after: &[CheckIn], date: NaiveDate) -> ApiResult<(Vec<Flag>, Vec<RoomEffect>)> {
+    let (starts, profile) = (store.room_starts()?, store.profile()?);
+    let b = engine::room::room(accounts, before, &starts, profile.first_fhsa_year, date);
+    let a = engine::room::room(accounts, after, &starts, profile.first_fhsa_year, date);
+    let pairs = [(Pool::Tfsa, &b.tfsa, &a.tfsa), (Pool::Rrsp, &b.rrsp, &a.rrsp), (Pool::Fhsa, &b.fhsa, &a.fhsa)];
+    let mut flags = vec![];
+    let mut effects = vec![];
+    for (pool, before, after) in pairs {
+        let (Some(before), Some(after)) = (before, after) else { continue };
+        if after.contributions != before.contributions {
+            effects.push(RoomEffect {
+                pool,
+                year: after.year,
+                contributions: after.contributions - before.contributions,
+                available_before: before.available,
+                available_after: after.available,
+            });
+        }
+        if after.available >= before.available || after.state == RoomState::Ok {
+            continue;
+        }
+        let name = pool.as_str().to_uppercase();
+        let short = Cents(-after.available.0);
+        let message = match after.state {
+            RoomState::Cushion => format!(
+                "These contributions put you {short} over your {name} room for {}. That is within the $2,000 allowance, so no penalty tax yet, but it isn't deductible until new room arrives.",
+                after.year
+            ),
+            _ if pool == Pool::Rrsp => format!(
+                "These contributions put you {short} over your RRSP room for {}, past the $2,000 allowance. The excess over $2,000 is taxed at 1% a month until it is withdrawn or new room arrives.",
+                after.year
+            ),
+            _ => format!(
+                "These contributions put you {short} over your {name} room for {}. There is no allowance: the excess is taxed at 1% a month until it is withdrawn or new room arrives.",
+                after.year
+            ),
+        };
+        flags.push(Flag { code: FlagCode::OverContribution, account_id: None, message });
+    }
+    Ok((flags, effects))
+}
+
+#[derive(Serialize, ToSchema)]
+struct Export {
+    /// RFC 3339, local time.
+    exported_at: String,
+    /// The data file's format version (its schema version).
+    format: usize,
+    profile: Profile,
+    accounts: Vec<Account>,
+    check_ins: Vec<CheckIn>,
+    imports: Vec<ImportBatch>,
+    room_starts: Vec<RoomStart>,
+    loans: Vec<LoanEntry>,
+}
+
+#[derive(Serialize, ToSchema)]
+struct LoanEntry {
+    account_id: i64,
+    details: engine::loans::LoanDetails,
+}
+
+fn attachment(name: String, content_type: &'static str, body: Vec<u8>) -> Response {
+    let disposition = format!("attachment; filename=\"{name}\"");
+    ([(header::CONTENT_TYPE, content_type.to_owned()), (header::CONTENT_DISPOSITION, disposition)], body).into_response()
+}
+
+/// Everything recorded, as one JSON file.
+#[utoipa::path(get, path = "/api/export", responses((status = 200, body = Export)))]
+async fn export_json(State(s): State<AppState>) -> ApiResult<Response> {
+    let store = s.lock().unwrap();
+    let export = Export {
+        exported_at: chrono::Local::now().to_rfc3339(),
+        format: storage::FORMAT_VERSION,
+        profile: store.profile()?,
+        accounts: store.accounts()?,
+        check_ins: store.check_ins()?,
+        imports: store.imports()?,
+        room_starts: store.room_starts()?,
+        loans: store.loans()?.into_iter().map(|(account_id, details)| LoanEntry { account_id, details }).collect(),
+    };
+    let today = chrono::Local::now().date_naive();
+    Ok(attachment(format!("snowbank-export-{today}.json"), "application/json", serde_json::to_vec_pretty(&export).expect("serializable")))
+}
+
+/// Every balance and amount of money moved, as CSV in the long import layout
+/// (date, account, record, amount, counterpart; see docs/IMPORT.md).
+#[utoipa::path(get, path = "/api/export/records.csv", responses((status = 200, description = "CSV file", content_type = "text/csv", body = String)))]
+async fn export_csv(State(s): State<AppState>) -> ApiResult<Response> {
+    let store = s.lock().unwrap();
+    let accounts = store.accounts()?;
+    let name = |id: i64| accounts.iter().find(|a| a.id == id).map(|a| a.name.clone()).unwrap_or_default();
+    let amount = |c: Cents| format!("{}{}.{:02}", if c.0 < 0 { "-" } else { "" }, c.0.abs() / 100, c.0.abs() % 100);
+    let mut w = csv::Writer::from_writer(vec![]);
+    let row = |w: &mut csv::Writer<Vec<u8>>, r: [String; 5]| w.write_record(r).map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()));
+    row(&mut w, ["date", "account", "record", "amount", "counterpart"].map(String::from))?;
+    for c in store.check_ins()? {
+        for b in &c.balances {
+            row(&mut w, [c.date.to_string(), name(b.account_id), "balance".into(), amount(b.cents), String::new()])?;
+        }
+        for m in &c.movements {
+            let record = if m.employer { "employer_contribution" } else { m.kind.as_str() };
+            row(&mut w, [c.date.to_string(), name(m.account_id), record.into(), amount(m.cents), m.counterpart_account_id.map(name).unwrap_or_default()])?;
+        }
+    }
+    let body = w.into_inner().map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let today = chrono::Local::now().date_naive();
+    Ok(attachment(format!("snowbank-records-{today}.csv"), "text/csv", body))
+}
+
+/// Loan accounts with details, and their projected payoff.
+#[utoipa::path(get, path = "/api/loans", responses((status = 200, body = Vec<engine::loans::Payoff>)))]
+async fn list_loans(State(s): State<AppState>) -> ApiResult<Json<Vec<engine::loans::Payoff>>> {
+    let store = s.lock().unwrap();
+    let check_ins = store.check_ins()?;
+    Ok(Json(store.loans()?.iter().filter_map(|(id, d)| engine::loans::payoff(*id, d, &check_ins)).collect()))
+}
+
+/// Sets a loan account's details: rate, payment, frequency and compounding
+/// (semi-annual for fixed-rate mortgages in Canada, monthly otherwise).
+#[utoipa::path(put, path = "/api/accounts/{id}/loan", request_body = engine::loans::LoanDetails, responses(
+    (status = 200, body = engine::loans::LoanDetails), (status = 400, body = ErrorBody), (status = 404, body = ErrorBody)))]
+async fn set_loan(
+    State(s): State<AppState>,
+    Path(id): Path<i64>,
+    body: Result<Json<engine::loans::LoanDetails>, JsonRejection>,
+) -> ApiResult<Json<engine::loans::LoanDetails>> {
+    let Json(d) = body?;
+    let store = s.lock().unwrap();
+    let Some(account) = store.accounts()?.into_iter().find(|a| a.id == id) else {
+        return Err(not_found(format!("No account with id {id}.")));
+    };
+    if account.kind != AccountKind::Loan {
+        return Err(bad(format!("{} isn't a loan.", account.name)));
+    }
+    if d.rate_pct < rust_decimal::Decimal::ZERO || d.rate_pct > rust_decimal::Decimal::ONE_HUNDRED {
+        return Err(bad("The interest rate must be between 0 and 100 percent."));
+    }
+    if d.payment.0 <= 0 {
+        return Err(bad("The payment must be more than zero."));
+    }
+    store.set_loan(id, &d)?;
+    Ok(Json(d))
+}
+
+/// The user's profile.
+#[utoipa::path(get, path = "/api/profile", responses((status = 200, body = Profile)))]
+async fn get_profile(State(s): State<AppState>) -> ApiResult<Json<Profile>> {
+    Ok(Json(s.lock().unwrap().profile()?))
+}
+
+/// Replaces the profile.
+#[utoipa::path(put, path = "/api/profile", request_body = Profile, responses((status = 200, body = Profile), (status = 400, body = ErrorBody)))]
+async fn put_profile(State(s): State<AppState>, body: Result<Json<Profile>, JsonRejection>) -> ApiResult<Json<Profile>> {
+    let Json(mut p) = body?;
+    p.province = p.province.trim().to_uppercase();
+    const PROVINCES: [&str; 13] = ["AB", "BC", "MB", "NB", "NL", "NS", "NT", "NU", "ON", "PE", "QC", "SK", "YT"];
+    if !PROVINCES.contains(&p.province.as_str()) {
+        return Err(bad(format!("“{}” is not a province or territory code (e.g. QC, ON).", p.province)));
+    }
+    let this_year = chrono::Local::now().year();
+    if p.birth_year.is_some_and(|y| !(1900..=this_year).contains(&y)) {
+        return Err(bad("Birth year must be a year in the past."));
+    }
+    if p.first_fhsa_year.is_some_and(|y| !(2023..=this_year).contains(&y)) {
+        return Err(bad(format!("FHSAs exist from 2023; the first FHSA year must be between 2023 and {this_year}.")));
+    }
+    s.lock().unwrap().set_profile(&p)?;
+    Ok(Json(p))
+}
+
+/// Contribution room for each pool with a starting point, as statements that add up.
+#[utoipa::path(get, path = "/api/room", params(AsOf), responses((status = 200, body = RoomReport)))]
+async fn room(State(s): State<AppState>, Query(q): Query<AsOf>) -> ApiResult<Json<RoomReport>> {
+    let as_of = q.as_of.unwrap_or_else(|| chrono::Local::now().date_naive());
+    let store = s.lock().unwrap();
+    let profile = store.profile()?;
+    Ok(Json(engine::room::room(&store.accounts()?, &store.check_ins()?, &store.room_starts()?, profile.first_fhsa_year, as_of)))
+}
+
+/// Room starting points, oldest first.
+#[utoipa::path(get, path = "/api/room-starts", responses((status = 200, body = Vec<RoomStart>)))]
+async fn list_room_starts(State(s): State<AppState>) -> ApiResult<Json<Vec<RoomStart>>> {
+    Ok(Json(s.lock().unwrap().room_starts()?))
+}
+
+#[derive(Serialize, ToSchema)]
+struct RoomStartResult {
+    start: RoomStart,
+    /// What Snowbank had projected for the same figure, before this starting
+    /// point, and the difference (entered - projected). Null when there was no projection.
+    projected: Option<Cents>,
+    difference: Option<Cents>,
+}
+
+/// Adds a starting point copied from CRA (My Account or a Notice of
+/// Assessment); the latest per pool is the one used. Confirming room against
+/// a new NOA is adding one.
+#[utoipa::path(post, path = "/api/room-starts", request_body = RoomStart, responses((status = 201, body = RoomStartResult), (status = 400, body = ErrorBody)))]
+async fn add_room_start(State(s): State<AppState>, body: Result<Json<RoomStart>, JsonRejection>) -> ApiResult<(StatusCode, Json<RoomStartResult>)> {
+    let Json(mut start) = body?;
+    let this_year = chrono::Local::now().year();
+    let first = match start.pool {
+        Pool::Tfsa => 2009,
+        Pool::Rrsp => 1991,
+        Pool::Fhsa => 2023,
+    };
+    if !(first..=this_year + 1).contains(&start.year) {
+        return Err(bad(format!("The year must be between {first} and {}.", this_year + 1)));
+    }
+    let negative = [start.room, start.unused, start.lifetime_before, start.unrecorded_contributions, start.unrecorded_withdrawals];
+    if negative.iter().any(|c| c.0 < 0) {
+        return Err(bad("Amounts must be zero or more."));
+    }
+    let store = s.lock().unwrap();
+    let (accounts, check_ins, starts, profile) = (store.accounts()?, store.check_ins()?, store.room_starts()?, store.profile()?);
+    // What the current projection says for the same figure, to show the difference.
+    let jan1 = NaiveDate::from_ymd_opt(start.year, 1, 1).expect("valid");
+    let before = engine::room::room(&accounts, &check_ins, &starts, profile.first_fhsa_year, jan1);
+    let projected = match start.pool {
+        Pool::Tfsa => before.tfsa.and_then(|t| t.years.iter().find(|y| y.year == start.year).map(|y| y.room)),
+        Pool::Fhsa => before.fhsa.and_then(|t| t.years.iter().find(|y| y.year == start.year).map(|y| y.room)),
+        Pool::Rrsp => None, // depends on earned income the app can't see
+    };
+    let today = chrono::Local::now().date_naive();
+    start.id = store.add_room_start(&start, today)?;
+    start.entered_on = Some(today);
+    let difference = projected.map(|p| start.room - p);
+    Ok((StatusCode::CREATED, Json(RoomStartResult { start, projected, difference })))
+}
+
+/// Deletes a starting point.
+#[utoipa::path(delete, path = "/api/room-starts/{id}", responses((status = 204, description = "Deleted"), (status = 404, body = ErrorBody)))]
+async fn delete_room_start(State(s): State<AppState>, Path(id): Path<i64>) -> ApiResult<StatusCode> {
+    if s.lock().unwrap().delete_room_start(id)? {
+        Ok(StatusCode::NO_CONTENT)
+    } else {
+        Err(not_found(format!("No room starting point with id {id}.")))
+    }
+}
+
+#[derive(Deserialize, ToSchema)]
+struct DataFolder {
+    /// An absolute path, or one starting with "~/". Created if it doesn't exist.
+    path: String,
+}
+
+/// Switches to another data folder (new or existing) and remembers it for
+/// the next start. The old folder is closed; nothing is moved or copied.
+#[utoipa::path(put, path = "/api/data-folder", request_body = DataFolder, responses((status = 200, body = Status), (status = 400, body = ErrorBody)))]
+async fn set_data_folder(State(s): State<AppState>, body: Result<Json<DataFolder>, JsonRejection>) -> ApiResult<Json<Status>> {
+    let Json(body) = body?;
+    let path = settings::expand(body.path.trim());
+    if !path.is_absolute() {
+        return Err(bad("Give the folder as a full path, like ~/Documents/Snowbank or /home/you/Snowbank."));
+    }
+    {
+        let mut store = s.lock().unwrap();
+        if store.data_dir != path {
+            let new = Store::open(&path, &settings::backups_dir(&path)).map_err(bad)?;
+            *store = new;
+        }
+        if !settings::data_dir_from_env() {
+            settings::save_data_dir(&path).map_err(|e| bad(format!("The folder is open, but it couldn't be remembered for next time: {e}")))?;
+        }
+    }
+    Ok(status(State(s)).await)
 }
 
 #[derive(Serialize, ToSchema)]
 struct Status {
     /// Problems the user should know about, such as a synced data folder.
     warnings: Vec<String>,
+    /// The data folder, with "~" for the home folder.
+    data_folder: String,
+    backups_folder: String,
+    /// False when SNOWBANK_DATA sets the folder: a folder chosen in the app
+    /// then lasts only until the server restarts.
+    folder_choice_saved: bool,
+    /// When the newest backup was taken; null if there is none yet.
+    last_backup: Option<chrono::DateTime<chrono::Local>>,
 }
 
 /// Server status.
 #[utoipa::path(get, path = "/api/status", responses((status = 200, body = Status)))]
 async fn status(State(s): State<AppState>) -> Json<Status> {
-    let warnings = s.lock().unwrap().sync_warning.iter().cloned().collect();
-    Json(Status { warnings })
+    let store = s.lock().unwrap();
+    Json(Status {
+        warnings: store.sync_warning.iter().cloned().collect(),
+        data_folder: settings::display(&store.data_dir),
+        backups_folder: settings::display(&store.backups_dir),
+        folder_choice_saved: !settings::data_dir_from_env(),
+        last_backup: store.last_backup(),
+    })
 }
 
 #[derive(rust_embed::Embed)]
