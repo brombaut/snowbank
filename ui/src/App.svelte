@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { addAccount, addCheckIn, getNetWorth, kinds, type AccountKind, type NetWorth } from './api';
+  import { addAccount, addCheckIn, getNetWorth, getStatus, kinds, type AccountKind, type NetWorth } from './api';
   import { formatCents, formatDate, t } from './i18n';
 
   const today = new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD in local time
@@ -25,12 +25,15 @@
     }
   }
 
-  run(async () => {});
+  let warnings = $state<string[]>([]);
+  run(async () => {
+    warnings = (await getStatus()).warnings;
+  });
 
   function submitAccount(e: SubmitEvent) {
     e.preventDefault();
     run(async () => {
-      await addAccount(newName, newKind);
+      await addAccount({ name: newName, kind: newKind });
       newName = '';
     });
   }
@@ -61,7 +64,7 @@
       return;
     }
     run(async () => {
-      await addCheckIn(checkInDate, balances);
+      await addCheckIn({ date: checkInDate, balances });
       entries = {};
     });
   }
@@ -89,6 +92,10 @@
         {#if nw}<p class="cfp-caption">{t('net_worth.as_of', { date: formatDate(nw.as_of) })}</p>{/if}
       </div>
     </header>
+
+    {#each warnings as w (w)}
+      <div class="cfp-note caution" role="status">{w}</div>
+    {/each}
 
     {#if error}
       <div class="cfp-note over" role="alert">{error}</div>

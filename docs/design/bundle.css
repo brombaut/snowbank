@@ -1,4 +1,3 @@
-@import url("https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:ital,wght@0,400;0,500;1,400;1,500&family=Public+Sans:ital,wght@0,400;0,500;0,600;1,400&family=Source+Serif+4:opsz,wght@8..60,400;8..60,500;8..60,600&display=swap");
 /* Snowbank — shared ledger primitives. Every value is a token. */
 .cfp{font-family:var(--font-sans);font-size:14px;line-height:21px;color:var(--ink);background:var(--paper);-webkit-font-smoothing:antialiased}
 .cfp *{box-sizing:border-box}

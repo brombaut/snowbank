@@ -3,8 +3,13 @@ use std::path::PathBuf;
 
 /// Settings come from environment variables:
 /// SNOWBANK_DATA (data folder), SNOWBANK_BACKUPS (backups folder), SNOWBANK_PORT.
+/// `snowbank openapi` prints the API description and exits.
 #[tokio::main]
 async fn main() {
+    if env::args().nth(1).as_deref() == Some("openapi") {
+        print!("{}", server::openapi_json());
+        return;
+    }
     let data = env::var_os("SNOWBANK_DATA")
         .map(PathBuf::from)
         .unwrap_or_else(default_data_dir);
@@ -20,6 +25,10 @@ async fn main() {
         eprintln!("{e}");
         std::process::exit(1);
     });
+
+    if let Some(w) = &store.sync_warning {
+        eprintln!("Warning: {w}");
+    }
 
     // Alpha: localhost only, no authentication.
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", port))

@@ -1,18 +1,12 @@
-// Hand-written to match crates/server. ponytail: replace with types
-// generated from OpenAPI once utoipa is in.
+// Types come from docs/openapi.json (generated into schema.d.ts by `npm run types`).
+import type { components } from './schema';
 
-export const kinds = ['tfsa', 'rrsp', 'fhsa', 'non_registered', 'cash', 'credit_card', 'loan'] as const;
-export type AccountKind = (typeof kinds)[number];
+type S = components['schemas'];
+export type AccountKind = S['AccountKind'];
+export type Account = S['Account'];
+export type NetWorth = S['NetWorth'];
 
-export interface Account { id: number; name: string; kind: AccountKind }
-export interface Figure { cents: number; provenance: 'recorded'; as_of: string }
-export interface NetWorth {
-  as_of: string;
-  assets: Figure;
-  liabilities: Figure;
-  net_worth: Figure;
-  accounts: { account: Account; balance: Figure | null }[];
-}
+export const kinds: AccountKind[] = ['tfsa', 'rrsp', 'fhsa', 'non_registered', 'cash', 'credit_card', 'loan'];
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(path, {
@@ -29,8 +23,7 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
   return JSON.parse(text) as T;
 }
 
+export const getStatus = () => call<S['Status']>('GET', '/api/status');
 export const getNetWorth = () => call<NetWorth>('GET', '/api/net-worth');
-export const addAccount = (name: string, kind: AccountKind) =>
-  call<Account>('POST', '/api/accounts', { name, kind });
-export const addCheckIn = (date: string, balances: { account_id: number; cents: number }[]) =>
-  call<{ id: number }>('POST', '/api/check-ins', { date, balances });
+export const addAccount = (body: S['NewAccount']) => call<Account>('POST', '/api/accounts', body);
+export const addCheckIn = (body: S['NewCheckIn']) => call<S['CheckInResult']>('POST', '/api/check-ins', body);

@@ -35,6 +35,11 @@ default `~/.local/share/snowbank`), `SNOWBANK_BACKUPS` (default
 changes are new numbered files in `crates/storage/migrations/`, never
 edits to existing ones.
 
+After changing the API, regenerate the description:
+`cargo run -p server -- openapi > docs/openapi.json`. `cargo test` fails
+until it matches, and the UI's types (`ui/src/schema.d.ts`) are
+generated from it on every UI build.
+
 ## Tracker split
 
 Two trackers, two purposes — keep them clean.

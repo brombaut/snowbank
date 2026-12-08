@@ -3,9 +3,10 @@
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 use std::ops::{Add, Sub};
+use utoipa::ToSchema;
 
 /// Money as integer cents. Not interchangeable with plain integers.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default, Serialize, Deserialize, ToSchema)]
 #[serde(transparent)]
 pub struct Cents(pub i64);
 
@@ -29,7 +30,7 @@ impl std::iter::Sum for Cents {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum AccountKind {
     Tfsa,
@@ -82,7 +83,7 @@ impl AccountKind {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct Account {
     pub id: i64,
     pub name: String,
@@ -97,7 +98,7 @@ pub struct Balance {
     pub cents: Cents,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Provenance {
     /// Entered or confirmed by the user.
@@ -105,21 +106,21 @@ pub enum Provenance {
 }
 
 /// An amount with where it came from.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct Figure {
     pub cents: Cents,
     pub provenance: Provenance,
     pub as_of: NaiveDate,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct AccountLine {
     pub account: Account,
     /// None when the account has no check-in on or before the date.
     pub balance: Option<Figure>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct NetWorth {
     pub as_of: NaiveDate,
     pub assets: Figure,

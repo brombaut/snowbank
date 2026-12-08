@@ -48,6 +48,8 @@ async fn net_worth_from_partial_check_ins() {
     let (s, nw) = call(&app, "GET", "/api/net-worth?as_of=2026-01-31", None).await;
     assert_eq!(s, StatusCode::OK);
     assert_eq!(cents(&nw, "net_worth"), 0);
+    let (_, st) = call(&app, "GET", "/api/status", None).await;
+    assert_eq!(st["warnings"], json!([]));
 
     let mut ids = vec![];
     for (name, kind) in [("TFSA", "tfsa"), ("Chequing", "cash"), ("Visa", "credit_card")] {
@@ -67,6 +69,19 @@ async fn net_worth_from_partial_check_ins() {
         ]
     }))).await;
     assert_eq!(s, StatusCode::CREATED);
+
+    // Preview the Feb 28 check-in: same figures as saving, nothing stored.
+    let feb = json!({
+        "date": "2026-02-28",
+        "balances": [{"account_id": tfsa, "cents": 10_750_00}]
+    });
+    let (s, p) = call(&app, "POST", "/api/check-ins?preview=true", Some(feb.clone())).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(p["saved"], false);
+    assert_eq!(cents(&p["before"], "net_worth"), 11_700_25);
+    assert_eq!(cents(&p["after"], "net_worth"), 12_450_25);
+    let (_, nw) = call(&app, "GET", "/api/net-worth?as_of=2026-02-28", None).await;
+    assert_eq!(cents(&nw, "net_worth"), 11_700_25);
 
     // Partial check-in on Feb 28: only the TFSA changed.
     let (s, _) = call(&app, "POST", "/api/check-ins", Some(json!({
@@ -109,6 +124,19 @@ async fn net_worth_from_partial_check_ins() {
     let (_, nw) = call(&app, "GET", "/api/net-worth?as_of=2026-02-28", None).await;
     assert_eq!(cents(&nw, "net_worth"), 12_450_25);
     assert_eq!(std::fs::read_dir(dir.join("backups")).unwrap().count(), 1);
+
+    drop(app);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[tokio::test]
+async fn warns_when_data_folder_is_synced() {
+    let dir = temp_dir();
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join(".stfolder"), "").unwrap(); // Syncthing marker
+    let app = server::app(open(&dir).unwrap());
+    let (_, st) = call(&app, "GET", "/api/status", None).await;
+    assert!(st["warnings"][0].as_str().unwrap().contains("synced folder"));
 
     drop(app);
     std::fs::remove_dir_all(&dir).unwrap();

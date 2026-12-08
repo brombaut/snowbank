@@ -1,3 +1,4 @@
+import './fonts';
 import '../../docs/design/bundle.css';
 import './app.css';
 import { mount } from 'svelte';

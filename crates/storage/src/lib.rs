@@ -19,6 +19,8 @@ const MIGRATIONS: &[&str] = &[include_str!("../migrations/0001_init.sql")];
 pub struct Store {
     conn: Connection,
     _lock: File,
+    /// Set when the data folder looks like it is inside a synced folder.
+    pub sync_warning: Option<String>,
 }
 
 impl Store {
@@ -65,7 +67,11 @@ impl Store {
                 .map_err(|e| format!("Migration {} failed: {e}", i + 1))?;
         }
 
-        Ok(Store { conn, _lock: lock })
+        Ok(Store {
+            conn,
+            _lock: lock,
+            sync_warning: sync_warning(data_dir),
+        })
     }
 
     pub fn accounts(&self) -> Result<Vec<Account>> {
@@ -148,4 +154,32 @@ fn backup(conn: &Connection, dir: &Path) -> std::result::Result<(), String> {
         fs::remove_file(p).map_err(|e| e.to_string())?;
     }
     Ok(())
+}
+
+/// Folder names and marker files used by common sync tools.
+const SYNC_NAMES: &[&str] = &[
+    "dropbox", "google drive", "googledrive", "my drive", "onedrive", "icloud drive",
+    "mobile documents", "pcloud", "pclouddrive", "mega", "nextcloud", "owncloud", "sync",
+    "box", "seafile",
+];
+const SYNC_MARKERS: &[&str] = &[".stfolder", ".dropbox", ".dropbox.cache", ".sync"];
+
+/// A heuristic: a sync tool copying the database mid-write can corrupt it.
+fn sync_warning(data_dir: &Path) -> Option<String> {
+    let dir = fs::canonicalize(data_dir).ok()?;
+    let hit = dir.ancestors().find(|a| {
+        let named = a
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| {
+                let n = n.to_lowercase();
+                SYNC_NAMES.iter().any(|s| n == *s || n.starts_with(&format!("{s} ")) || n.starts_with(&format!("{s}-")))
+            });
+        named || SYNC_MARKERS.iter().any(|m| a.join(m).exists())
+    })?;
+    Some(format!(
+        "The data folder {} looks like it is inside a synced folder ({}). A sync tool copying the database while Snowbank writes to it can corrupt it. Move the data folder somewhere that isn't synced; the backups folder can stay synced.",
+        dir.display(),
+        hit.display()
+    ))
 }

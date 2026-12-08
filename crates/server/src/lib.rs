@@ -8,11 +8,11 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::NaiveDate;
 use engine::{Account, AccountKind, Cents, NetWorth};
-use serde::Deserialize;
-use serde_json::json;
+use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 use storage::Store;
+use utoipa::{IntoParams, OpenApi, ToSchema};
 
 // ponytail: one global lock around the database; fine for a single user.
 pub type AppState = Arc<Mutex<Store>>;
@@ -22,17 +22,36 @@ pub fn app(store: Store) -> Router {
         .route("/api/accounts", get(list_accounts).post(add_account))
         .route("/api/check-ins", post(add_check_in))
         .route("/api/net-worth", get(net_worth))
+        .route("/api/status", get(status))
+        .route("/api/openapi.json", get(|| async { Json(ApiDoc::openapi()) }))
         .route("/api/{*rest}", get(api_not_found).post(api_not_found))
         .fallback(get(ui))
         .with_state(Arc::new(Mutex::new(store)))
 }
 
+#[derive(OpenApi)]
+#[openapi(
+    info(title = "Snowbank API", description = "Local API of a Snowbank server. Amounts are integer cents; dates are YYYY-MM-DD."),
+    paths(list_accounts, add_account, add_check_in, net_worth, status)
+)]
+pub struct ApiDoc;
+
+/// The API description as pretty JSON, as committed in docs/openapi.json.
+pub fn openapi_json() -> String {
+    ApiDoc::openapi().to_pretty_json().unwrap() + "\n"
+}
+
 /// An error with a message in the user's terms.
 pub struct ApiError(StatusCode, String);
 
+#[derive(Serialize, ToSchema)]
+struct ErrorBody {
+    error: String,
+}
+
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        (self.0, Json(json!({ "error": self.1 }))).into_response()
+        (self.0, Json(ErrorBody { error: self.1 })).into_response()
     }
 }
 
@@ -58,16 +77,23 @@ async fn api_not_found(Path(rest): Path<String>) -> ApiError {
     ApiError(StatusCode::NOT_FOUND, format!("No API endpoint /api/{rest}"))
 }
 
+/// All accounts.
+#[utoipa::path(get, path = "/api/accounts", responses((status = 200, body = Vec<Account>)))]
 async fn list_accounts(State(s): State<AppState>) -> ApiResult<Json<Vec<Account>>> {
     Ok(Json(s.lock().unwrap().accounts()?))
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, ToSchema)]
 struct NewAccount {
     name: String,
     kind: AccountKind,
 }
 
+/// Adds an account.
+#[utoipa::path(post, path = "/api/accounts", request_body = NewAccount, responses(
+    (status = 201, body = Account),
+    (status = 400, body = ErrorBody),
+))]
 async fn add_account(
     State(s): State<AppState>,
     body: Result<Json<NewAccount>, JsonRejection>,
@@ -81,31 +107,58 @@ async fn add_account(
     Ok((StatusCode::CREATED, Json(account)))
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, ToSchema)]
 struct NewCheckIn {
     date: NaiveDate,
     balances: Vec<NewBalance>,
 }
 
-#[derive(Deserialize)]
+/// A recorded balance. Liabilities are the amount owed.
+#[derive(Deserialize, ToSchema)]
 struct NewBalance {
     account_id: i64,
     cents: Cents,
 }
 
+#[derive(Deserialize, IntoParams)]
+struct PreviewQuery {
+    /// Return the result without saving.
+    #[serde(default)]
+    preview: bool,
+}
+
+#[derive(Serialize, ToSchema)]
+struct CheckInResult {
+    saved: bool,
+    /// The new check-in's id; null for a preview.
+    id: Option<i64>,
+    /// Net worth on the check-in date without this check-in.
+    before: NetWorth,
+    /// Net worth on the check-in date with it.
+    after: NetWorth,
+}
+
+/// Records a check-in: balances for the accounts that changed. With
+/// `preview=true`, returns the same result without saving.
+#[utoipa::path(post, path = "/api/check-ins", params(PreviewQuery), request_body = NewCheckIn, responses(
+    (status = 201, description = "Saved", body = CheckInResult),
+    (status = 200, description = "Preview, not saved", body = CheckInResult),
+    (status = 400, body = ErrorBody),
+))]
 async fn add_check_in(
     State(s): State<AppState>,
+    Query(q): Query<PreviewQuery>,
     body: Result<Json<NewCheckIn>, JsonRejection>,
-) -> ApiResult<(StatusCode, Json<serde_json::Value>)> {
+) -> ApiResult<(StatusCode, Json<CheckInResult>)> {
     let Json(body) = body?;
     if body.balances.is_empty() {
         return Err(bad("A check-in needs at least one balance."));
     }
     let mut store = s.lock().unwrap();
-    let known: HashSet<i64> = store.accounts()?.iter().map(|a| a.id).collect();
+    let accounts = store.accounts()?;
     let mut seen = HashSet::new();
     for b in &body.balances {
-        if !known.contains(&b.account_id) {
+        if !accounts.iter().any(|a| a.id == b.account_id) {
             return Err(bad(format!("No account with id {}.", b.account_id)));
         }
         if !seen.insert(b.account_id) {
@@ -115,20 +168,52 @@ async fn add_check_in(
             )));
         }
     }
+
+    let mut balances = store.balances()?;
+    let before = engine::net_worth(&accounts, &balances, body.date);
+    // Appended last, so the new balances win over any on the same date.
+    balances.extend(body.balances.iter().map(|b| engine::Balance {
+        account_id: b.account_id,
+        date: body.date,
+        cents: b.cents,
+    }));
+    let after = engine::net_worth(&accounts, &balances, body.date);
+
+    let mut res = CheckInResult { saved: false, id: None, before, after };
+    if q.preview {
+        return Ok((StatusCode::OK, Json(res)));
+    }
     let pairs: Vec<(i64, Cents)> = body.balances.iter().map(|b| (b.account_id, b.cents)).collect();
-    let id = store.add_check_in(body.date, &pairs)?;
-    Ok((StatusCode::CREATED, Json(json!({ "id": id }))))
+    res.id = Some(store.add_check_in(body.date, &pairs)?);
+    res.saved = true;
+    Ok((StatusCode::CREATED, Json(res)))
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, IntoParams)]
 struct AsOf {
+    /// Defaults to today.
     as_of: Option<NaiveDate>,
 }
 
+/// Net worth on a date, with each account at its latest balance on or before it.
+#[utoipa::path(get, path = "/api/net-worth", params(AsOf), responses((status = 200, body = NetWorth)))]
 async fn net_worth(State(s): State<AppState>, Query(q): Query<AsOf>) -> ApiResult<Json<NetWorth>> {
     let as_of = q.as_of.unwrap_or_else(|| chrono::Local::now().date_naive());
     let store = s.lock().unwrap();
     Ok(Json(engine::net_worth(&store.accounts()?, &store.balances()?, as_of)))
+}
+
+#[derive(Serialize, ToSchema)]
+struct Status {
+    /// Problems the user should know about, such as a synced data folder.
+    warnings: Vec<String>,
+}
+
+/// Server status.
+#[utoipa::path(get, path = "/api/status", responses((status = 200, body = Status)))]
+async fn status(State(s): State<AppState>) -> Json<Status> {
+    let warnings = s.lock().unwrap().sync_warning.iter().cloned().collect();
+    Json(Status { warnings })
 }
 
 #[derive(rust_embed::Embed)]

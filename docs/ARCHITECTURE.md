@@ -69,8 +69,12 @@ Alpha:
 - Error messages say what is wrong in the user's terms ("TFSA
   contribution exceeds available room by 1,200.00 as of 2026-12-01").
 - Responses include provenance with every amount.
-- A machine-readable API description (OpenAPI) only if the server
-  framework generates it for free.
+- A machine-readable API description (OpenAPI), generated from the
+  server code: served at `/api/openapi.json` and committed as
+  [`openapi.json`](openapi.json). A test fails if the committed file is
+  out of date.
+- `GET /api/status` lists warnings, such as a data folder inside a
+  synced folder.
 
 Later: an MCP server and a CLI, both thin wrappers over the API (after
 Alpha, possibly after Beta).
@@ -89,7 +93,8 @@ checks, backups and undo apply.
   available on demand.
 - **The live data folder must not be in a synced folder** (Dropbox,
   Drive, Syncthing): a sync tool copying a database mid-write can corrupt
-  it. The app warns if the folder looks synced. Other computers reach
+  it. The app warns if the folder looks synced (a sync tool's folder
+  name or marker file in the path), on start and on screen. Other computers reach
   the data through the server, not through a synced copy.
 - **The backups folder may be synced**, for an off-machine copy:
   backups are finished files that never change.

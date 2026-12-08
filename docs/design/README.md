@@ -40,7 +40,7 @@ French (1.0) formats as `1 234,56 $`; keep columns wide enough for it.
 ## Visual foundations
 
 - **Colour:** paper (`paper`) behind, sheets (`sheet`) on top, hairlines (`rule`) between cells, `band` for totals rows and the sidebar. Text in `ink` / `ink-2` / `ink-3`. One theme only: *Working paper*.
-- **Type:** three families, each with a job. **Source Serif 4** for screen and section titles (a document, not an app). **Public Sans** for interface text (sober, public-service plain). **IBM Plex Mono** for every amount (columns line up to the cent). All load from Google Fonts.
+- **Type:** three families, each with a job. **Source Serif 4** for screen and section titles (a document, not an app). **Public Sans** for interface text (sober, public-service plain). **IBM Plex Mono** for every amount (columns line up to the cent). All three are bundled with the app (no font requests at run time); the weights used are listed in `ui/src/fonts.ts`.
 - **Grid:** rows are 36px (`space-2` padding). Cells pad `space-3` horizontally. Panels pad `space-4`, sit `space-6` apart; page margin `space-8`.
 - **Shape:** square cells (`radius-0`), 2px on controls (`radius-1`), 4px on panels (`radius-2`) and nothing rounder.
 - **Depth:** one shadow, `shadow-sheet`: a sheet resting on the desk. Otherwise borders.

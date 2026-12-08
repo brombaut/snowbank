@@ -1,0 +1,406 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Snowbank API",
+    "description": "Local API of a Snowbank server. Amounts are integer cents; dates are YYYY-MM-DD.",
+    "license": {
+      "name": ""
+    },
+    "version": "0.1.0"
+  },
+  "paths": {
+    "/api/accounts": {
+      "get": {
+        "tags": [],
+        "summary": "All accounts.",
+        "operationId": "list_accounts",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Account"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [],
+        "summary": "Adds an account.",
+        "operationId": "add_account",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewAccount"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Account"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/check-ins": {
+      "post": {
+        "tags": [],
+        "summary": "Records a check-in: balances for the accounts that changed. With\n`preview=true`, returns the same result without saving.",
+        "operationId": "add_check_in",
+        "parameters": [
+          {
+            "name": "preview",
+            "in": "query",
+            "description": "Return the result without saving.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewCheckIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Preview, not saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckInResult"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckInResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/net-worth": {
+      "get": {
+        "tags": [],
+        "summary": "Net worth on a date, with each account at its latest balance on or before it.",
+        "operationId": "net_worth",
+        "parameters": [
+          {
+            "name": "as_of",
+            "in": "query",
+            "description": "Defaults to today.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NetWorth"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/status": {
+      "get": {
+        "tags": [],
+        "summary": "Server status.",
+        "operationId": "status",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Status"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Account": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "kind"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/AccountKind"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "AccountKind": {
+        "type": "string",
+        "enum": [
+          "tfsa",
+          "rrsp",
+          "fhsa",
+          "non_registered",
+          "cash",
+          "credit_card",
+          "loan"
+        ]
+      },
+      "AccountLine": {
+        "type": "object",
+        "required": [
+          "account"
+        ],
+        "properties": {
+          "account": {
+            "$ref": "#/components/schemas/Account"
+          },
+          "balance": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Figure",
+                "description": "None when the account has no check-in on or before the date."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "Cents": {
+        "type": "integer",
+        "format": "int64",
+        "description": "Money as integer cents. Not interchangeable with plain integers."
+      },
+      "CheckInResult": {
+        "type": "object",
+        "required": [
+          "saved",
+          "before",
+          "after"
+        ],
+        "properties": {
+          "after": {
+            "$ref": "#/components/schemas/NetWorth",
+            "description": "Net worth on the check-in date with it."
+          },
+          "before": {
+            "$ref": "#/components/schemas/NetWorth",
+            "description": "Net worth on the check-in date without this check-in."
+          },
+          "id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The new check-in's id; null for a preview."
+          },
+          "saved": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ErrorBody": {
+        "type": "object",
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          }
+        }
+      },
+      "Figure": {
+        "type": "object",
+        "description": "An amount with where it came from.",
+        "required": [
+          "cents",
+          "provenance",
+          "as_of"
+        ],
+        "properties": {
+          "as_of": {
+            "type": "string",
+            "format": "date"
+          },
+          "cents": {
+            "$ref": "#/components/schemas/Cents"
+          },
+          "provenance": {
+            "$ref": "#/components/schemas/Provenance"
+          }
+        }
+      },
+      "NetWorth": {
+        "type": "object",
+        "required": [
+          "as_of",
+          "assets",
+          "liabilities",
+          "net_worth",
+          "accounts"
+        ],
+        "properties": {
+          "accounts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AccountLine"
+            }
+          },
+          "as_of": {
+            "type": "string",
+            "format": "date"
+          },
+          "assets": {
+            "$ref": "#/components/schemas/Figure"
+          },
+          "liabilities": {
+            "$ref": "#/components/schemas/Figure"
+          },
+          "net_worth": {
+            "$ref": "#/components/schemas/Figure"
+          }
+        }
+      },
+      "NewAccount": {
+        "type": "object",
+        "required": [
+          "name",
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/AccountKind"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "NewBalance": {
+        "type": "object",
+        "description": "A recorded balance. Liabilities are the amount owed.",
+        "required": [
+          "account_id",
+          "cents"
+        ],
+        "properties": {
+          "account_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "cents": {
+            "$ref": "#/components/schemas/Cents"
+          }
+        }
+      },
+      "NewCheckIn": {
+        "type": "object",
+        "required": [
+          "date",
+          "balances"
+        ],
+        "properties": {
+          "balances": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NewBalance"
+            }
+          },
+          "date": {
+            "type": "string",
+            "format": "date"
+          }
+        }
+      },
+      "Provenance": {
+        "type": "string",
+        "enum": [
+          "recorded"
+        ]
+      },
+      "Status": {
+        "type": "object",
+        "required": [
+          "warnings"
+        ],
+        "properties": {
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Problems the user should know about, such as a synced data folder."
+          }
+        }
+      }
+    }
+  }
+}

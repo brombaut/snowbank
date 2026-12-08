@@ -5,6 +5,8 @@ version.workspace = true
 publish.workspace = true
 
 # No SQLite, HTTP or other I/O dependencies: the engine stays pure.
+# utoipa only derives API schemas for the result types.
 [dependencies]
 chrono.workspace = true
 serde.workspace = true
+utoipa.workspace = true
