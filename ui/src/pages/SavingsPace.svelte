@@ -1,6 +1,6 @@
 <script lang="ts">
   import * as Plot from '@observablehq/plot';
-  import { getPace, type AssetMix, type Pace } from '../api';
+  import { getPace, getPaceAssumptions, putPaceAssumptions, type AssetMix, type Pace } from '../api';
   import { data } from '../data.svelte';
   import { formatDayMonth, formatHeadline, formatMonth, formatWhole, t } from '../i18n';
   import { centsToInput, parseCents } from '../money';
@@ -8,7 +8,9 @@
   import Chart from '../lib/Chart.svelte';
   import { base, grid, token } from '../lib/chartStyle';
 
-  // Edited assumptions; blank means the default.
+  // Edited assumptions, kept in the data folder; blank means the default.
+  let loaded = $state(false);
+  let lastSaved = '';
   let mix = $state<AssetMix>('balanced');
   let ret = $state('');
   let fees = $state('');
@@ -17,14 +19,34 @@
   let pace = $state<Pace | null>(null);
   let problem = $state('');
 
+  getPaceAssumptions().then((a) => {
+    [mix, ret, fees, inflation] = [a.mix ?? 'balanced', a.return_pct ?? '', a.fees_pct ?? '', a.inflation_pct ?? ''];
+    monthly = a.monthly_savings != null ? centsToInput(a.monthly_savings) : '';
+    lastSaved = JSON.stringify(current());
+    loaded = true;
+  });
+
+  const current = () => ({
+    mix: mix === 'balanced' ? null : mix,
+    return_pct: ret.trim() || null,
+    fees_pct: fees.trim() || null,
+    inflation_pct: inflation.trim() || null,
+    monthly_savings: monthly.trim() ? parseCents(monthly) : null,
+  });
+
+  // Save what changed, then show the pace with it.
   let seq = 0;
   $effect(() => {
-    const cents = monthly.trim() ? parseCents(monthly) : undefined;
-    const q = { mix, return_pct: ret.trim(), fees_pct: fees.trim(), inflation_pct: inflation.trim(), monthly_savings: cents ?? undefined };
+    const saved = current();
+    if (!loaded) return;
     const mine = ++seq;
     const timer = setTimeout(async () => {
       try {
-        const p = await getPace(q);
+        if (JSON.stringify(saved) !== lastSaved) {
+          await putPaceAssumptions(saved);
+          lastSaved = JSON.stringify(saved);
+        }
+        const p = await getPace();
         if (mine === seq) [pace, problem] = [p, ''];
       } catch (e) {
         if (mine === seq) problem = e instanceof Error ? e.message : String(e);

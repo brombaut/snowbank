@@ -451,6 +451,21 @@ async fn savings_pace() {
     let end = proj[1]["net_worth"].as_i64().unwrap();
     assert!((end - 19_072_66).abs() <= 1, "{end}"); // within a cent: powd is approximate
 
+    // Edited assumptions are kept in the data folder and used in place of the
+    // defaults; the query still wins, and nulls go back to the defaults.
+    let (s, _) = call(&app, "PUT", "/api/pace/assumptions", Some(json!({"mix": "growth", "fees_pct": "0.25", "monthly_savings": 1_000_00}))).await;
+    assert_eq!(s, StatusCode::OK);
+    let (_, p) = call(&app, "GET", "/api/pace?as_of=2026-06-30", None).await;
+    let a = &p["assumptions"];
+    assert_eq!((&a["mix"], &a["fees_pct"], &a["monthly_savings"], &a["inflation_pct"]), (&json!("growth"), &json!("0.25"), &json!(1_000_00), &json!("2.1")));
+    let (_, p) = call(&app, "GET", "/api/pace?as_of=2026-06-30&fees_pct=1", None).await;
+    assert_eq!(p["assumptions"]["fees_pct"], "1");
+    let (s, _) = call(&app, "PUT", "/api/pace/assumptions", Some(json!({"fees_pct": "9"}))).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    call(&app, "PUT", "/api/pace/assumptions", Some(json!({}))).await;
+    let (_, p) = call(&app, "GET", "/api/pace?as_of=2026-06-30", None).await;
+    assert_eq!((&p["assumptions"]["mix"], &p["assumptions"]["monthly_savings"]), (&json!("balanced"), &json!(450_00)));
+
     drop(app);
     std::fs::remove_dir_all(&dir).unwrap();
 }

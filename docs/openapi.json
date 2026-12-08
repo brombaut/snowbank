@@ -775,6 +775,59 @@
         }
       }
     },
+    "/api/pace/assumptions": {
+      "get": {
+        "tags": [],
+        "summary": "The savings pace assumptions the user edited; null means the default.",
+        "operationId": "get_pace_assumptions",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedAssumptions"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [],
+        "summary": "Replaces the saved savings pace assumptions. `/api/pace` uses them in\nplace of the defaults. Send nulls to go back to the defaults.",
+        "operationId": "put_pace_assumptions",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SavedAssumptions"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedAssumptions"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/profile": {
       "get": {
         "tags": [],
@@ -1445,7 +1498,8 @@
           "check_ins",
           "imports",
           "room_starts",
-          "loans"
+          "loans",
+          "pace_assumptions"
         ],
         "properties": {
           "accounts": {
@@ -1480,6 +1534,9 @@
             "items": {
               "$ref": "#/components/schemas/LoanEntry"
             }
+          },
+          "pace_assumptions": {
+            "$ref": "#/components/schemas/SavedAssumptions"
           },
           "profile": {
             "$ref": "#/components/schemas/Profile"
@@ -2437,6 +2494,51 @@
           "cushion",
           "over"
         ]
+      },
+      "SavedAssumptions": {
+        "type": "object",
+        "description": "The assumptions the user edited, kept in the data folder. Null means the default.",
+        "properties": {
+          "fees_pct": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "inflation_pct": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "mix": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AssetMix"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "monthly_savings": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Cents"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "return_pct": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Percent a year, before fees."
+          }
+        }
       },
       "Statement": {
         "type": "object",

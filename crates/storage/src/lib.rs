@@ -2,6 +2,8 @@
 
 use chrono::NaiveDate;
 use engine::loans::{Compounding, Frequency, LoanDetails};
+use engine::pace::{AssetMix, SavedAssumptions};
+use rust_decimal::Decimal;
 use engine::room::{Pool, RoomSource, RoomStart};
 use engine::{Account, AccountBalance, AccountColour, AccountKind, Cents, CheckIn, ImportBatch, Movement, MovementKind, NewCheckIn, Profile};
 use rusqlite::{Connection, params};
@@ -27,6 +29,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0005_loan_details.sql"),
     include_str!("../migrations/0006_employer_contributions.sql"),
     include_str!("../migrations/0007_account_colour.sql"),
+    include_str!("../migrations/0008_pace_assumptions.sql"),
 ];
 
 pub struct Store {
@@ -194,6 +197,40 @@ impl Store {
         self.conn.query_row("SELECT birth_year, province, first_fhsa_year FROM profile WHERE id = 1", [], |r| {
             Ok(Profile { birth_year: r.get(0)?, province: r.get(1)?, first_fhsa_year: r.get(2)? })
         })
+    }
+
+    pub fn pace_assumptions(&self) -> Result<SavedAssumptions> {
+        self.conn.query_row(
+            "SELECT mix, return_pct, fees_pct, inflation_pct, monthly_savings_cents FROM pace_assumptions WHERE id = 1",
+            [],
+            |r| {
+                let mix: Option<String> = r.get(0)?;
+                // Stored by set_pace_assumptions from valid values.
+                let pct = |i| -> rusqlite::Result<Option<Decimal>> { Ok(r.get::<_, Option<String>>(i)?.map(|s| s.parse().expect("decimal in database"))) };
+                Ok(SavedAssumptions {
+                    mix: mix.map(|m| AssetMix::parse(&m).expect("known mix")),
+                    return_pct: pct(1)?,
+                    fees_pct: pct(2)?,
+                    inflation_pct: pct(3)?,
+                    monthly_savings: r.get::<_, Option<i64>>(4)?.map(Cents),
+                })
+            },
+        )
+    }
+
+    pub fn set_pace_assumptions(&self, a: &SavedAssumptions) -> Result<()> {
+        self.daily_backup()?;
+        self.conn.execute(
+            "UPDATE pace_assumptions SET mix = ?1, return_pct = ?2, fees_pct = ?3, inflation_pct = ?4, monthly_savings_cents = ?5 WHERE id = 1",
+            params![
+                a.mix.map(|m| m.as_str()),
+                a.return_pct.map(|d| d.to_string()),
+                a.fees_pct.map(|d| d.to_string()),
+                a.inflation_pct.map(|d| d.to_string()),
+                a.monthly_savings.map(|c| c.0)
+            ],
+        )?;
+        Ok(())
     }
 
     pub fn set_profile(&self, p: &Profile) -> Result<()> {

@@ -47,6 +47,22 @@ pub enum AssetMix {
 }
 
 impl AssetMix {
+    pub const ALL: [AssetMix; 4] = [AssetMix::Conservative, AssetMix::Balanced, AssetMix::Growth, AssetMix::AllEquity];
+
+    /// Stable name, used in the API and the database.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            AssetMix::Conservative => "conservative",
+            AssetMix::Balanced => "balanced",
+            AssetMix::Growth => "growth",
+            AssetMix::AllEquity => "all_equity",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<AssetMix> {
+        AssetMix::ALL.into_iter().find(|m| m.as_str() == s)
+    }
+
     fn equity_pct(self) -> Decimal {
         Decimal::from(match self {
             AssetMix::Conservative => 30,
@@ -79,6 +95,20 @@ pub struct Assumptions {
     /// Saved per month, today's dollars.
     pub monthly_savings: Cents,
     pub years: u32,
+}
+
+/// The assumptions the user edited, kept in the data folder. Null means the default.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema)]
+pub struct SavedAssumptions {
+    pub mix: Option<AssetMix>,
+    /// Percent a year, before fees.
+    #[schema(value_type = Option<String>)]
+    pub return_pct: Option<Decimal>,
+    #[schema(value_type = Option<String>)]
+    pub fees_pct: Option<Decimal>,
+    #[schema(value_type = Option<String>)]
+    pub inflation_pct: Option<Decimal>,
+    pub monthly_savings: Option<Cents>,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]

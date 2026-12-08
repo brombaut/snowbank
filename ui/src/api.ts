@@ -71,6 +71,9 @@ export function getPace(o: Record<string, string | number | undefined> = {}) {
 export const getRoom = () => call<RoomReport>('GET', '/api/room');
 export const addRoomStart = (body: Omit<RoomStart, 'id'>) =>
   call<S['RoomStartResult']>('POST', '/api/room-starts', body);
+export type SavedAssumptions = S['SavedAssumptions'];
+export const getPaceAssumptions = () => call<SavedAssumptions>('GET', '/api/pace/assumptions');
+export const putPaceAssumptions = (body: SavedAssumptions) => call<SavedAssumptions>('PUT', '/api/pace/assumptions', body);
 export const getProfile = () => call<Profile>('GET', '/api/profile');
 export const putProfile = (body: Profile) => call<Profile>('PUT', '/api/profile', body);
 export const getLoans = () => call<Payoff[]>('GET', '/api/loans');

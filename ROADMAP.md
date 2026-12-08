@@ -337,8 +337,9 @@ trust the contribution room figures.
   between TFSAs (flagged); an RRSP and a group RRSP sharing one room; an
   RRSP contribution in the first 60 days of the year; an NOA confirmation
   with unused contributions; and a joint account at 50%.
-- **Usage gate**: the app has replaced a spreadsheet for real net worth
-  tracking over two months of check-ins.
+- **Usage gate**: real net worth data is in the app and real check-ins
+  are being done in it. Feedback from that use is fixed as it comes;
+  there is no fixed waiting period.
 
 ---
 

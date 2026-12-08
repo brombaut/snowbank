@@ -10,6 +10,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{any, delete, get, patch};
 use axum::{Json, Router};
 use chrono::{Datelike, NaiveDate};
+use engine::pace::SavedAssumptions;
 use engine::room::{Pool, RoomReport, RoomStart, RoomState};
 use engine::{Account, AccountBalance, AccountColour, AccountKind, Cents, ChangeReport, CheckIn, Flag, FlagCode, HistoryPoint, ImportBatch, Movement, NetWorth, Profile};
 use serde::{Deserialize, Serialize};
@@ -33,6 +34,7 @@ pub fn app(store: Store) -> Router {
         .route("/api/change", get(change))
         .route("/api/history", get(history))
         .route("/api/pace", get(pace))
+        .route("/api/pace/assumptions", get(get_pace_assumptions).put(put_pace_assumptions))
         .route("/api/profile", get(get_profile).put(put_profile))
         .route("/api/loans", get(list_loans))
         .route("/api/export", get(export_json))
@@ -52,7 +54,7 @@ pub fn app(store: Store) -> Router {
 #[derive(OpenApi)]
 #[openapi(
     info(title = "Snowbank API", description = "Local API of a Snowbank server. Amounts are integer cents; dates are YYYY-MM-DD."),
-    paths(list_accounts, add_account, update_account, list_check_ins, add_check_in, delete_check_in, list_imports, add_import, delete_import, net_worth, change, history, pace, get_profile, put_profile, list_loans, set_loan, export_json, export_csv, room, list_room_starts, add_room_start, delete_room_start, status, set_data_folder)
+    paths(list_accounts, add_account, update_account, list_check_ins, add_check_in, delete_check_in, list_imports, add_import, delete_import, net_worth, change, history, pace, get_pace_assumptions, put_pace_assumptions, get_profile, put_profile, list_loans, set_loan, export_json, export_csv, room, list_room_starts, add_room_start, delete_room_start, status, set_data_folder)
 )]
 pub struct ApiDoc;
 
@@ -570,12 +572,14 @@ async fn pace(State(s): State<AppState>, Query(q): Query<PaceQuery>) -> ApiResul
     ends.push(today);
     let history = engine::history(&accounts, &check_ins, &ends);
     let now = engine::net_worth(&accounts, &engine::balances_of(&check_ins), today);
+    // Query values, then the saved assumptions, then the defaults.
+    let saved = store.pace_assumptions()?;
     let o = engine::pace::Overrides {
-        mix: q.mix,
-        return_pct: q.return_pct,
-        fees_pct: q.fees_pct,
-        inflation_pct: q.inflation_pct,
-        monthly_savings: q.monthly_savings,
+        mix: q.mix.or(saved.mix),
+        return_pct: q.return_pct.or(saved.return_pct),
+        fees_pct: q.fees_pct.or(saved.fees_pct),
+        inflation_pct: q.inflation_pct.or(saved.inflation_pct),
+        monthly_savings: q.monthly_savings.or(saved.monthly_savings),
         years: q.years,
         birth_year: store.profile()?.birth_year,
     };
@@ -650,6 +654,7 @@ struct Export {
     imports: Vec<ImportBatch>,
     room_starts: Vec<RoomStart>,
     loans: Vec<LoanEntry>,
+    pace_assumptions: SavedAssumptions,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -676,6 +681,7 @@ async fn export_json(State(s): State<AppState>) -> ApiResult<Response> {
         imports: store.imports()?,
         room_starts: store.room_starts()?,
         loans: store.loans()?.into_iter().map(|(account_id, details)| LoanEntry { account_id, details }).collect(),
+        pace_assumptions: store.pace_assumptions()?,
     };
     let today = chrono::Local::now().date_naive();
     Ok(attachment(format!("snowbank-export-{today}.json"), "application/json", serde_json::to_vec_pretty(&export).expect("serializable")))
@@ -739,6 +745,25 @@ async fn set_loan(
     }
     store.set_loan(id, &d)?;
     Ok(Json(d))
+}
+
+/// The savings pace assumptions the user edited; null means the default.
+#[utoipa::path(get, path = "/api/pace/assumptions", responses((status = 200, body = SavedAssumptions)))]
+async fn get_pace_assumptions(State(s): State<AppState>) -> ApiResult<Json<SavedAssumptions>> {
+    Ok(Json(s.lock().unwrap().pace_assumptions()?))
+}
+
+/// Replaces the saved savings pace assumptions. `/api/pace` uses them in
+/// place of the defaults. Send nulls to go back to the defaults.
+#[utoipa::path(put, path = "/api/pace/assumptions", request_body = SavedAssumptions, responses((status = 200, body = SavedAssumptions), (status = 400, body = ErrorBody)))]
+async fn put_pace_assumptions(State(s): State<AppState>, body: Result<Json<SavedAssumptions>, JsonRejection>) -> ApiResult<Json<SavedAssumptions>> {
+    let Json(a) = body?;
+    let in_range = |d: Option<rust_decimal::Decimal>, lo: i64, hi: i64| d.is_none_or(|d| d >= lo.into() && d <= hi.into());
+    if !in_range(a.return_pct, -20, 30) || !in_range(a.inflation_pct, -5, 20) || !in_range(a.fees_pct, 0, 5) {
+        return Err(bad("Return must be between -20% and 30%, inflation between -5% and 20%, and fees between 0% and 5%."));
+    }
+    s.lock().unwrap().set_pace_assumptions(&a)?;
+    Ok(Json(a))
 }
 
 /// The user's profile.

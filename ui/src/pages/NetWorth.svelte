@@ -4,7 +4,7 @@
   import Amount from '../lib/Amount.svelte';
   import Swatch from '../lib/Swatch.svelte';
   import MonthlyChange from '../lib/MonthlyChange.svelte';
-  import NetWorthLine from '../lib/NetWorthLine.svelte';
+  import NetWorthHistory from '../lib/NetWorthHistory.svelte';
 
   const nw = $derived(data.nw!);
   const change = $derived(data.change!);
@@ -140,7 +140,7 @@
 {/if}
 
 {#if months.length > 2}
-  <NetWorthLine points={months} />
+  <NetWorthHistory points={months} accounts={nw.accounts.map((l) => l.account)} />
 {/if}
 
 {#if data.loans.length}

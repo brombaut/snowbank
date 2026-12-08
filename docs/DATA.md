@@ -28,7 +28,7 @@ worth, change, savings, room, payoff dates) is calculated from it on
 request. The schema is a documented contract: the migrations in
 [`crates/storage/migrations/`](../crates/storage/migrations/) create it,
 with a comment on every table and column. Its format version is SQLite's
-`user_version` (currently 7).
+`user_version` (currently 8).
 
 | Table | One row per |
 |---|---|
@@ -40,6 +40,7 @@ with a comment on every table and column. Its format version is SQLite's
 | `profile` | Birth year, province, year the first FHSA was opened (one row) |
 | `room_starts` | Contribution room starting point copied from CRA (My Account or a Notice of Assessment) |
 | `loan_details` | A loan's rate, payment, frequency and compounding |
+| `pace_assumptions` | Savings pace assumptions the user edited (one row; empty means the default) |
 
 - Amounts are integer cents. Liabilities are the amount owed, as a positive number.
 - Dates are `YYYY-MM-DD` text.
@@ -74,7 +75,7 @@ there and point `SNOWBANK_DATA` at it.
 
 - **Everything, as JSON:** on the Import & export screen, or
   `GET /api/export`. Profile, accounts, check-ins with their balances and
-  money moved, imports, room starting points and loan details.
+  money moved, imports, room starting points, loan details and savings pace assumptions.
 - **Every record, as CSV:** on the Import & export screen, or
   `GET /api/export/records.csv`. One row per balance or amount moved, in
   the long import layout ([`IMPORT.md`](IMPORT.md)), so it imports back as is.
