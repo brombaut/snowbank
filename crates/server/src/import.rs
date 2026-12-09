@@ -126,6 +126,7 @@ pub fn wide(text: &str, accounts: &[Account]) -> Result<Parsed, String> {
                     cents,
                     counterpart_account_id: None,
                     employer: false,
+                    date: None,
                 }),
             }
         }
@@ -143,7 +144,8 @@ pub fn wide(text: &str, accounts: &[Account]) -> Result<Parsed, String> {
 
 /// Long: one record per row, with columns `date`, `account`, `record`
 /// (balance, contribution, withdrawal, transfer_in, transfer_out), `amount`,
-/// and an optional `counterpart` (the other account of a transfer).
+/// and optional `counterpart` (the other account) and `moved_on` (the day
+/// money moved, when not the row's date).
 pub fn long(text: &str, accounts: &[Account]) -> Result<Parsed, String> {
     let mut rdr = reader(text);
     let headers = rdr.headers().map_err(|e| e.to_string())?.clone();
@@ -154,6 +156,7 @@ pub fn long(text: &str, accounts: &[Account]) -> Result<Parsed, String> {
         return Err("The header must have the columns date, account, record and amount.".into());
     };
     let counterpart_col = col("counterpart");
+    let moved_col = col("moved_on");
 
     let mut by_date: BTreeMap<NaiveDate, (usize, NewCheckIn)> = BTreeMap::new();
     let mut unknown: Vec<String> = vec![];
@@ -193,7 +196,8 @@ pub fn long(text: &str, accounts: &[Account]) -> Result<Parsed, String> {
             Some(name) => Some(find(accounts, name).ok_or_else(|| unknown_accounts(&[name.to_owned()]))?.id),
             None => None,
         };
-        c.movements.push(Movement { account_id: account.id, kind, cents, counterpart_account_id, employer });
+        let moved_on = moved_col.map(get).filter(|s| !s.is_empty()).map(|s| parse_date(row, s)).transpose()?;
+        c.movements.push(Movement { account_id: account.id, kind, cents, counterpart_account_id, employer, date: moved_on });
     }
     if !unknown.is_empty() {
         return Err(unknown_accounts(&unknown));

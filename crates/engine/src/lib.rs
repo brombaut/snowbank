@@ -252,12 +252,25 @@ pub struct Movement {
     pub kind: MovementKind,
     /// Always positive; `kind` gives the direction.
     pub cents: Cents,
-    /// For a transfer, the other account when it is tracked in Snowbank.
+    /// The other account, when it is tracked in Snowbank. For a transfer, the
+    /// registered account at the other end. For a contribution or withdrawal,
+    /// the cash account the money came from or went to: a note only.
     #[serde(default)]
     pub counterpart_account_id: Option<i64>,
     /// A contribution made by an employer (a group RRSP, say).
     #[serde(default)]
     pub employer: bool,
+    /// The day the money moved; null means the check-in's date. Room counts
+    /// the movement in this date's year.
+    #[serde(default)]
+    pub date: Option<NaiveDate>,
+}
+
+impl Movement {
+    /// The day the money moved, in a check-in on `check_in`.
+    pub fn on(&self, check_in: NaiveDate) -> NaiveDate {
+        self.date.unwrap_or(check_in)
+    }
 }
 
 /// A check-in as recorded: a date, the balances updated, and money moved.
@@ -701,10 +714,10 @@ pub fn redeposit_flags(accounts: &[Account], recorded: &[CheckIn], date: NaiveDa
     // (date, movement, is new)
     let mut all: Vec<(NaiveDate, &Movement, bool)> = recorded
         .iter()
-        .filter(|c| c.date.year() == date.year())
-        .flat_map(|c| c.movements.iter().map(move |m| (c.date, m, false)))
+        .flat_map(|c| c.movements.iter().map(move |m| (m.on(c.date), m, false)))
+        .filter(|(d, _, _)| d.year() == date.year())
         .collect();
-    all.extend(new.iter().map(|m| (date, m, true)));
+    all.extend(new.iter().map(|m| (m.on(date), m, true)));
 
     let mut flags = vec![];
     for &(wd, w, w_new) in all.iter().filter(|(_, m, _)| m.kind == MovementKind::Withdrawal && registered(m.account_id)) {
@@ -722,8 +735,8 @@ pub fn redeposit_flags(accounts: &[Account], recorded: &[CheckIn], date: NaiveDa
                 code: FlagCode::WithdrawRedeposit,
                 account_id: Some(if c_new { to.id } else { from.id }),
                 message: format!(
-                    "{} had {} withdrawn on {wd}, and {} received a contribution of {} on {cd}. If the money moved directly between them, mark both as a direct transfer: no room is used. As entered, the contribution uses room.{back}",
-                    from.name, w.cents, to.name, c.cents
+                    "{} had {} withdrawn on {wd}, and {} received a contribution of {} on {cd}. If the money moved directly between them, record it as one entry from {} to {}: a direct transfer uses no room. As entered, the contribution uses room.{back}",
+                    from.name, w.cents, to.name, c.cents, from.name, to.name
                 ),
             });
         }

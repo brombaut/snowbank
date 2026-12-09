@@ -87,7 +87,7 @@ async fn contribution_room() {
     let r = check_in(&app, false, "2026-10-31", json!([b("TFSA new bank", 9_120_00)]), json!([m("TFSA new bank", "contribution", 1_000_00)])).await;
     assert_eq!(codes(&r), vec!["withdraw_redeposit"]);
     assert_eq!(r["flags"][0]["message"],
-        "TFSA had $2,500.00 withdrawn on 2026-06-30, and TFSA new bank received a contribution of $1,000.00 on 2026-10-31. If the money moved directly between them, mark both as a direct transfer: no room is used. As entered, the contribution uses room. The withdrawal comes back as room on 1 January 2027.");
+        "TFSA had $2,500.00 withdrawn on 2026-06-30, and TFSA new bank received a contribution of $1,000.00 on 2026-10-31. If the money moved directly between them, record it as one entry from TFSA to TFSA new bank: a direct transfer uses no room. As entered, the contribution uses room. The withdrawal comes back as room on 1 January 2027.");
 
     // TFSA on 31 Dec 2026: 9,880.00 - (5,000.00 + 1,000.00) = 3,880.00 available.
     // 1 Jan 2027: 3,880.00 + 2,500.00 withdrawn + 7,500.00 limit (published) = 13,880.00.

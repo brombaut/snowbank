@@ -27,6 +27,8 @@ pub fn app(store: Store) -> Router {
         .route("/api/accounts", get(list_accounts).post(add_account))
         .route("/api/accounts/{id}", patch(update_account))
         .route("/api/check-ins", get(list_check_ins).post(add_check_in))
+        .route("/api/check-ins/draft", get(get_draft).put(put_draft).delete(delete_draft))
+        .route("/api/check-ins/draft/finish", axum::routing::post(finish_draft))
         .route("/api/check-ins/{id}", delete(delete_check_in))
         .route("/api/imports", get(list_imports).post(add_import))
         .route("/api/imports/{id}", delete(delete_import))
@@ -54,7 +56,7 @@ pub fn app(store: Store) -> Router {
 #[derive(OpenApi)]
 #[openapi(
     info(title = "Snowbank API", description = "Local API of a Snowbank server. Amounts are integer cents; dates are YYYY-MM-DD."),
-    paths(list_accounts, add_account, update_account, list_check_ins, add_check_in, delete_check_in, list_imports, add_import, delete_import, net_worth, change, history, pace, get_pace_assumptions, put_pace_assumptions, get_profile, put_profile, list_loans, set_loan, export_json, export_csv, room, list_room_starts, add_room_start, delete_room_start, status, set_data_folder)
+    paths(list_accounts, add_account, update_account, list_check_ins, add_check_in, get_draft, put_draft, delete_draft, finish_draft, delete_check_in, list_imports, add_import, delete_import, net_worth, change, history, pace, get_pace_assumptions, put_pace_assumptions, get_profile, put_profile, list_loans, set_loan, export_json, export_csv, room, list_room_starts, add_room_start, delete_room_start, status, set_data_folder)
 )]
 pub struct ApiDoc;
 
@@ -235,7 +237,7 @@ struct NewCheckIn {
 }
 
 /// A recorded balance. Liabilities are the amount owed.
-#[derive(Deserialize, ToSchema)]
+#[derive(Clone, Serialize, Deserialize, ToSchema)]
 struct NewBalance {
     account_id: i64,
     cents: Cents,
@@ -284,39 +286,224 @@ async fn add_check_in(
         .map(|b| AccountBalance { account_id: b.account_id, cents: b.cents, movements_recorded: true })
         .collect();
     let mut store = s.lock().unwrap();
-    let accounts = store.accounts()?;
-    validate_check_in(&accounts, &balances, &body.movements).map_err(bad)?;
+    let save = if q.preview { Save::Preview } else { Save::New };
+    record_check_in(&mut store, body.date, balances, body.movements, save)
+}
 
-    let pairs: Vec<(i64, Cents)> = body.balances.iter().map(|b| (b.account_id, b.cents)).collect();
+enum Save {
+    Preview,
+    New,
+    /// Save and clear the draft.
+    Draft,
+}
+
+/// Checks a check-in, works out its result, and saves it unless previewing.
+fn record_check_in(
+    store: &mut Store,
+    date: NaiveDate,
+    balances: Vec<AccountBalance>,
+    movements: Vec<Movement>,
+    save: Save,
+) -> ApiResult<(StatusCode, Json<CheckInResult>)> {
+    let accounts = store.accounts()?;
+    validate_check_in(&accounts, date, &balances, &movements).map_err(bad)?;
+
+    let pairs: Vec<(i64, Cents)> = balances.iter().map(|b| (b.account_id, b.cents)).collect();
     let mut check_ins = store.check_ins()?;
     let recorded = engine::balances_of(&check_ins);
-    let flags = engine::check_in_flags(&accounts, &recorded, body.date, &pairs, &body.movements);
-    let before = engine::net_worth(&accounts, &recorded, body.date);
-    let previous = check_ins.iter().map(|c| c.date).filter(|d| *d < body.date).max();
+    let mut flags = engine::check_in_flags(&accounts, &recorded, date, &pairs, &movements);
+    let before = engine::net_worth(&accounts, &recorded, date);
+    let previous = check_ins.iter().map(|c| c.date).filter(|d| *d < date).max();
+    flags.extend(engine::redeposit_flags(&accounts, &check_ins, date, &movements));
 
     // The newest check-in on its date, so its balances win over any on the same date.
-    let at = check_ins.partition_point(|c| c.date <= body.date);
-    check_ins.insert(at, CheckIn {
-        id: 0,
-        date: body.date,
-        import_batch_id: None,
-        balances: balances.clone(),
-        movements: body.movements.clone(),
-    });
-    let after = engine::net_worth(&accounts, &engine::balances_of(&check_ins), body.date);
-    let mut flags = flags;
-    flags.extend(engine::redeposit_flags(&accounts, &store.check_ins()?, body.date, &body.movements));
-    let (room_flags, room) = room_effects(&store, &accounts, &store.check_ins()?, &check_ins, body.date)?;
+    let at = check_ins.partition_point(|c| c.date <= date);
+    check_ins.insert(at, CheckIn { id: 0, date, import_batch_id: None, balances: balances.clone(), movements: movements.clone() });
+    let after = engine::net_worth(&accounts, &engine::balances_of(&check_ins), date);
+    let (room_flags, room) = room_effects(store, &accounts, &store.check_ins()?, &check_ins, date)?;
     flags.extend(room_flags);
-    let change = engine::change_report(&accounts, &check_ins, previous.unwrap_or(body.date), body.date);
+    let change = engine::change_report(&accounts, &check_ins, previous.unwrap_or(date), date);
 
     let mut res = CheckInResult { saved: false, id: None, flags, before, after, change, room };
-    if q.preview {
-        return Ok((StatusCode::OK, Json(res)));
-    }
-    res.id = Some(store.add_check_in(body.date, None, &balances, &body.movements)?);
+    res.id = match save {
+        Save::Preview => return Ok((StatusCode::OK, Json(res))),
+        Save::New => Some(store.add_check_in(date, None, &balances, &movements)?),
+        Save::Draft => Some(store.finish_draft(date, &balances, &movements)?),
+    };
     res.saved = true;
     Ok((StatusCode::CREATED, Json(res)))
+}
+
+/// The open check-in: what has been entered so far this month. Saved as it
+/// is entered, and turned into a check-in when finished.
+#[derive(Serialize, Deserialize, ToSchema)]
+struct Draft {
+    /// The check-in's date.
+    date: NaiveDate,
+    /// Balances entered so far, changed or not. Liabilities are the amount owed.
+    #[serde(default)]
+    balances: Vec<NewBalance>,
+    /// Money put in or taken out during the month, one entry each.
+    #[serde(default)]
+    moves: Vec<DraftMove>,
+}
+
+#[derive(Clone, Copy, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+enum MoveKind {
+    Contribution,
+    Withdrawal,
+}
+
+/// Money put into or taken out of an investment, registered or property account.
+#[derive(Clone, Serialize, Deserialize, ToSchema)]
+struct DraftMove {
+    /// The day the money moved.
+    date: NaiveDate,
+    account_id: i64,
+    kind: MoveKind,
+    /// Always positive.
+    cents: Cents,
+    /// Where the money came from (a contribution) or went to (a withdrawal),
+    /// when it is an account in Snowbank. A cash account is noted only: its
+    /// balance already shows the money. A registered account that allows a
+    /// direct transfer (same kind, or RRSP and FHSA) makes it a direct
+    /// transfer. Any other account gets the matching withdrawal or contribution.
+    #[serde(default)]
+    other_account_id: Option<i64>,
+    /// Moved by direct transfer from or to a registered account at an
+    /// institution that isn't in Snowbank.
+    #[serde(default)]
+    other_institution: bool,
+    /// A contribution made by an employer (a group RRSP, say).
+    #[serde(default)]
+    employer: bool,
+}
+
+/// The check-in a draft makes: balances that changed or have money moved, and
+/// the movements its entries make.
+fn draft_check_in(accounts: &[Account], recorded: &[engine::Balance], d: &Draft) -> Result<(Vec<AccountBalance>, Vec<Movement>), String> {
+    use engine::MovementKind as K;
+    let account = |id: i64| accounts.iter().find(|a| a.id == id).ok_or(format!("No account with id {id}."));
+    let registered = |k: AccountKind| matches!(k, AccountKind::Tfsa | AccountKind::Rrsp | AccountKind::Fhsa);
+    let mut movements = vec![];
+    for m in &d.moves {
+        let a = account(m.account_id)?;
+        let contribution = m.kind == MoveKind::Contribution;
+        let (here, there) = if contribution { (K::Contribution, K::Withdrawal) } else { (K::Withdrawal, K::Contribution) };
+        let (t_here, t_there) = if contribution { (K::TransferIn, K::TransferOut) } else { (K::TransferOut, K::TransferIn) };
+        let mv = |account_id, kind, counterpart_account_id, employer| Movement {
+            account_id,
+            kind,
+            cents: m.cents,
+            counterpart_account_id,
+            employer,
+            date: Some(m.date),
+        };
+        if m.employer && (!contribution || m.other_account_id.is_some() || m.other_institution) {
+            return Err(format!("An employer contribution to {} comes from the employer, not from another account.", a.name));
+        }
+        if m.other_institution && (!registered(a.kind) || m.other_account_id.is_some()) {
+            return Err(format!("Only a registered account takes a direct transfer from another institution; {} isn't one.", a.name));
+        }
+        match m.other_account_id {
+            None if m.other_institution => movements.push(mv(a.id, t_here, None, false)),
+            None => movements.push(mv(a.id, here, None, m.employer)),
+            Some(o) => {
+                let o = account(o)?;
+                if o.id == a.id {
+                    return Err(format!("Money can't move from {} to itself.", a.name));
+                }
+                let direct = registered(a.kind)
+                    && registered(o.kind)
+                    && (a.kind == o.kind || !matches!((a.kind, o.kind), (AccountKind::Tfsa, _) | (_, AccountKind::Tfsa)));
+                if !o.kind.tracks_movements() {
+                    movements.push(mv(a.id, here, Some(o.id), false));
+                } else if direct {
+                    movements.push(mv(a.id, t_here, Some(o.id), false));
+                    movements.push(mv(o.id, t_there, Some(a.id), false));
+                } else {
+                    movements.push(mv(a.id, here, Some(o.id), false));
+                    movements.push(mv(o.id, there, Some(a.id), false));
+                }
+            }
+        }
+    }
+
+    let latest = |id: i64| {
+        recorded
+            .iter()
+            .filter(|b| b.account_id == id && b.date <= d.date)
+            .fold(None::<&engine::Balance>, |best, b| match best {
+                Some(x) if x.date > b.date => Some(x),
+                _ => Some(b),
+            })
+            .map(|b| b.cents)
+    };
+    let moved = |id: i64| movements.iter().any(|m: &Movement| m.account_id == id);
+    let mut balances: Vec<AccountBalance> = d
+        .balances
+        .iter()
+        .filter(|b| latest(b.account_id) != Some(b.cents) || moved(b.account_id))
+        .map(|b| AccountBalance { account_id: b.account_id, cents: b.cents, movements_recorded: true })
+        .collect();
+    for m in &movements {
+        if balances.iter().any(|b| b.account_id == m.account_id) {
+            continue;
+        }
+        let a = account(m.account_id)?;
+        let cents = latest(a.id).ok_or(format!("Enter {}'s balance: money moved in or out of it needs one.", a.name))?;
+        balances.push(AccountBalance { account_id: a.id, cents, movements_recorded: true });
+    }
+    Ok((balances, movements))
+}
+
+/// The open check-in, or null if there is none.
+#[utoipa::path(get, path = "/api/check-ins/draft", responses((status = 200, body = Option<Draft>)))]
+async fn get_draft(State(s): State<AppState>) -> ApiResult<Json<Option<Draft>>> {
+    // Written by put_draft from a valid Draft.
+    let body = s.lock().unwrap().draft()?;
+    Ok(Json(body.map(|b| serde_json::from_str(&b).expect("draft in database"))))
+}
+
+/// Saves the open check-in as entered so far. It is checked when previewed or finished.
+#[utoipa::path(put, path = "/api/check-ins/draft", request_body = Draft, responses(
+    (status = 200, body = Draft),
+    (status = 400, body = ErrorBody),
+))]
+async fn put_draft(State(s): State<AppState>, body: Result<Json<Draft>, JsonRejection>) -> ApiResult<Json<Draft>> {
+    let Json(body) = body?;
+    s.lock().unwrap().set_draft(&serde_json::to_string(&body).expect("draft serializes"))?;
+    Ok(Json(body))
+}
+
+/// Discards the open check-in.
+#[utoipa::path(delete, path = "/api/check-ins/draft", responses((status = 204, description = "Discarded")))]
+async fn delete_draft(State(s): State<AppState>) -> ApiResult<StatusCode> {
+    s.lock().unwrap().delete_draft()?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Finishes the open check-in: saves it as a check-in and clears the draft.
+/// Only balances that changed, and accounts with money moved, are recorded.
+/// With `preview=true`, returns the result without saving.
+#[utoipa::path(post, path = "/api/check-ins/draft/finish", params(PreviewQuery), responses(
+    (status = 201, description = "Saved", body = CheckInResult),
+    (status = 200, description = "Preview, not saved", body = CheckInResult),
+    (status = 400, body = ErrorBody),
+))]
+async fn finish_draft(State(s): State<AppState>, Query(q): Query<PreviewQuery>) -> ApiResult<(StatusCode, Json<CheckInResult>)> {
+    let mut store = s.lock().unwrap();
+    let Some(body) = store.draft()? else { return Err(bad("There is no open check-in.")) };
+    let draft: Draft = serde_json::from_str(&body).expect("draft in database");
+    let accounts = store.accounts()?;
+    let recorded = engine::balances_of(&store.check_ins()?);
+    let (balances, movements) = draft_check_in(&accounts, &recorded, &draft).map_err(bad)?;
+    if balances.is_empty() {
+        return Err(bad("Nothing has changed since the last check-in."));
+    }
+    let save = if q.preview { Save::Preview } else { Save::Draft };
+    record_check_in(&mut store, draft.date, balances, movements, save)
 }
 
 #[derive(Deserialize, IntoParams)]
@@ -371,7 +558,7 @@ async fn add_import(State(s): State<AppState>, Query(q): Query<ImportQuery>, tex
     let mut recorded = engine::balances_of(&store.check_ins()?);
     let mut flags = vec![];
     for (row, c) in &parsed {
-        validate_check_in(&accounts, &c.balances, &c.movements).map_err(|e| bad(format!("Row {row} ({}): {e}", c.date)))?;
+        validate_check_in(&accounts, c.date, &c.balances, &c.movements).map_err(|e| bad(format!("Row {row} ({}): {e}", c.date)))?;
         let pairs: Vec<(i64, Cents)> = c.balances.iter().map(|b| (b.account_id, b.cents)).collect();
         for mut f in engine::check_in_flags(&accounts, &recorded, c.date, &pairs, &c.movements) {
             // Without money in/out data, a large change is expected, not suspicious.
@@ -425,7 +612,7 @@ async fn delete_import(State(s): State<AppState>, Path(id): Path<i64>) -> ApiRes
 }
 
 /// Checks a check-in against the accounts, in the user's terms.
-pub(crate) fn validate_check_in(accounts: &[Account], balances: &[AccountBalance], movements: &[Movement]) -> Result<(), String> {
+pub(crate) fn validate_check_in(accounts: &[Account], date: NaiveDate, balances: &[AccountBalance], movements: &[Movement]) -> Result<(), String> {
     let mut seen = HashSet::new();
     for b in balances {
         let Some(account) = accounts.iter().find(|a| a.id == b.account_id) else {
@@ -454,9 +641,12 @@ pub(crate) fn validate_check_in(accounts: &[Account], balances: &[AccountBalance
         if m.employer && m.kind != engine::MovementKind::Contribution {
             return Err("Only a contribution can be marked as made by an employer.".into());
         }
+        if let Some(d) = m.date.filter(|d| *d > date) {
+            return Err(format!("Money moved on {d} is after the check-in's date ({date}) ({}).", account.name));
+        }
         if let Some(c) = m.counterpart_account_id {
-            if !m.kind.is_transfer() {
-                return Err("Only a transfer can name another account.".into());
+            if m.employer {
+                return Err("An employer contribution can't name another account.".into());
             }
             if c == m.account_id || !accounts.iter().any(|a| a.id == c) {
                 return Err(format!("Transfer counterpart {c} isn't another account."));
@@ -696,15 +886,16 @@ async fn export_csv(State(s): State<AppState>) -> ApiResult<Response> {
     let name = |id: i64| accounts.iter().find(|a| a.id == id).map(|a| a.name.clone()).unwrap_or_default();
     let amount = |c: Cents| format!("{}{}.{:02}", if c.0 < 0 { "-" } else { "" }, c.0.abs() / 100, c.0.abs() % 100);
     let mut w = csv::Writer::from_writer(vec![]);
-    let row = |w: &mut csv::Writer<Vec<u8>>, r: [String; 5]| w.write_record(r).map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()));
-    row(&mut w, ["date", "account", "record", "amount", "counterpart"].map(String::from))?;
+    let row = |w: &mut csv::Writer<Vec<u8>>, r: [String; 6]| w.write_record(r).map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()));
+    row(&mut w, ["date", "account", "record", "amount", "counterpart", "moved_on"].map(String::from))?;
     for c in store.check_ins()? {
         for b in &c.balances {
-            row(&mut w, [c.date.to_string(), name(b.account_id), "balance".into(), amount(b.cents), String::new()])?;
+            row(&mut w, [c.date.to_string(), name(b.account_id), "balance".into(), amount(b.cents), String::new(), String::new()])?;
         }
         for m in &c.movements {
             let record = if m.employer { "employer_contribution" } else { m.kind.as_str() };
-            row(&mut w, [c.date.to_string(), name(m.account_id), record.into(), amount(m.cents), m.counterpart_account_id.map(name).unwrap_or_default()])?;
+            let moved_on = m.date.map(|d| d.to_string()).unwrap_or_default();
+            row(&mut w, [c.date.to_string(), name(m.account_id), record.into(), amount(m.cents), m.counterpart_account_id.map(name).unwrap_or_default(), moved_on])?;
         }
     }
     let body = w.into_inner().map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;

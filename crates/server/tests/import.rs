@@ -129,7 +129,7 @@ async fn import_history() {
     let res = app.clone().oneshot(req).await.unwrap();
     assert_eq!(res.status(), StatusCode::OK);
     let exported = String::from_utf8(res.into_body().collect().await.unwrap().to_bytes().to_vec()).unwrap();
-    assert!(exported.starts_with("date,account,record,amount,counterpart\n2025-01-31,TFSA,balance,10000.00,\n"), "{exported}");
+    assert!(exported.starts_with("date,account,record,amount,counterpart,moved_on\n2025-01-31,TFSA,balance,10000.00,,\n"), "{exported}");
     let dir2 = temp_dir().with_extension("copy");
     let copy = server::app(Store::open(&dir2.join("data"), &dir2.join("backups")).unwrap());
     for (name, kind) in [("TFSA", "tfsa"), ("Chequing", "cash"), ("Brokerage", "non_registered")] {
@@ -143,7 +143,7 @@ async fn import_history() {
         assert_eq!(a["net_worth"], b["net_worth"]);
     }
     let (_, all) = json_call(&app, "GET", "/api/export", None).await;
-    assert_eq!((all["format"].as_i64(), all["accounts"].as_array().unwrap().len(), all["check_ins"].as_array().unwrap().len()), (Some(8), 3, 4));
+    assert_eq!((all["format"].as_i64(), all["accounts"].as_array().unwrap().len(), all["check_ins"].as_array().unwrap().len()), (Some(9), 3, 4));
     drop(copy);
     std::fs::remove_dir_all(&dir2).unwrap();
 

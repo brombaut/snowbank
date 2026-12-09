@@ -26,6 +26,7 @@ move items between the other lists as plans change.
 | 7 Dec 2026 | Money in and out at check-in, joint account shares, check-in warnings |
 | 8 Dec 2026 | Alpha features: history import, contribution room (TFSA, RRSP, FHSA), savings pace, loan payoff, export, data folder choice, daily backups; screens rebuilt to the design mocks |
 | 8 Dec 2026 | Net worth by account chart, saved savings pace assumptions; the Alpha "done when" test passes |
+| 8 Dec 2026 | Open check-in: a draft saved through the month, dated money moved with where it came from, finished at month end |
 
 **Now**: Alpha in real use. Real net worth data goes in, and feedback is
 fixed as it comes.
@@ -275,12 +276,17 @@ trust the contribution room figures.
 ### Data in
 
 - **Balance check-in**: one screen listing every account with its last
-  value pre-filled; the user changes what changed and, for investment and
-  registered accounts, enters money put in or taken out since the last
-  check-in, marking any amount moved directly from or to another
-  registered account as a direct transfer. For property, a value change
+  value pre-filled. It stays open through the month as a draft, saved as
+  it is typed: the user updates balances whenever they like and adds
+  each contribution or withdrawal on an investment or registered account
+  as it happens, with its date and where the money came from or went
+  to. From a cash account, that is a note (the cash balance already
+  shows it); from another registered account, it is a direct transfer
+  (no room used); from another investment account, that account gets the
+  matching withdrawal. Cash, credit card and loan accounts take a
+  balance only. At month end the user finishes the check-in; only
+  finished check-ins count in the figures. For property, a value change
   counts as growth unless entered as money put in (a renovation).
-  Typically a couple of times a month; any cadence works.
 - **History import**: two documented layouts, no column mapping. *Wide*:
   one row per date and one column per account, headed by account name,
   with optional money in/out columns per account — typical for net worth
@@ -340,6 +346,8 @@ trust the contribution room figures.
   without creating any online account.
 - As a user, a check-in takes a few minutes: I update what changed and
   note any contributions.
+- As a user, I note each contribution the day I make it, with where the
+  money came from, and finish the month's check-in when the month ends.
 - As a user, I can tell whether my net worth grew because I saved or
   because markets moved.
 - As a user, I see my savings pace and where it leads, in today's

@@ -235,19 +235,20 @@ fn flows(pool: Pool, accounts: &[Account], check_ins: &[CheckIn]) -> Flows {
             if kind_of(m.account_id).and_then(Pool::of) != Some(pool) {
                 continue;
             }
+            let d = m.on(c.date);
             match m.kind {
                 MovementKind::Contribution => {
-                    f.contributions.push((c.date, m.cents));
-                    f.by_account.push((c.date, m.account_id, m.cents, m.employer));
+                    f.contributions.push((d, m.cents));
+                    f.by_account.push((d, m.account_id, m.cents, m.employer));
                 }
-                MovementKind::Withdrawal => f.withdrawals.push((c.date, m.cents)),
+                MovementKind::Withdrawal => f.withdrawals.push((d, m.cents)),
                 MovementKind::TransferIn
                     if pool == Pool::Fhsa && m.counterpart_account_id.and_then(kind_of) == Some(AccountKind::Rrsp) =>
                 {
-                    f.contributions.push((c.date, m.cents));
-                    f.by_account.push((c.date, m.account_id, m.cents, false));
+                    f.contributions.push((d, m.cents));
+                    f.by_account.push((d, m.account_id, m.cents, false));
                 }
-                MovementKind::TransferIn => f.transfers_in.push((c.date, m.cents)),
+                MovementKind::TransferIn => f.transfers_in.push((d, m.cents)),
                 MovementKind::TransferOut => {}
             }
         }

@@ -30,6 +30,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0006_employer_contributions.sql"),
     include_str!("../migrations/0007_account_colour.sql"),
     include_str!("../migrations/0008_pace_assumptions.sql"),
+    include_str!("../migrations/0009_open_check_in.sql"),
 ];
 
 pub struct Store {
@@ -393,7 +394,7 @@ impl Store {
         }
 
         let mut stmt = self.conn.prepare(
-            "SELECT check_in_id, account_id, kind, cents, counterpart_account_id, employer FROM movements ORDER BY id",
+            "SELECT check_in_id, account_id, kind, cents, counterpart_account_id, employer, date FROM movements ORDER BY id",
         )?;
         let rows = stmt.query_map([], |r| {
             let kind: String = r.get(2)?;
@@ -405,6 +406,7 @@ impl Store {
                     cents: Cents(r.get(3)?),
                     counterpart_account_id: r.get(4)?,
                     employer: r.get(5)?,
+                    date: r.get(6)?,
                 },
             ))
         })?;
@@ -413,6 +415,38 @@ impl Store {
             out[index[&c]].movements.push(m);
         }
         Ok(out)
+    }
+
+    /// The open check-in's draft, as JSON.
+    pub fn draft(&self) -> Result<Option<String>> {
+        self.conn
+            .query_row("SELECT body FROM check_in_draft WHERE id = 1", [], |r| r.get(0))
+            .map(Some)
+            .or_else(|e| if e == Error::QueryReturnedNoRows { Ok(None) } else { Err(e) })
+    }
+
+    pub fn set_draft(&self, body: &str) -> Result<()> {
+        self.daily_backup()?;
+        self.conn.execute(
+            "INSERT INTO check_in_draft (id, body) VALUES (1, ?1) ON CONFLICT (id) DO UPDATE SET body = ?1",
+            [body],
+        )?;
+        Ok(())
+    }
+
+    pub fn delete_draft(&self) -> Result<()> {
+        self.conn.execute("DELETE FROM check_in_draft", [])?;
+        Ok(())
+    }
+
+    /// Saves a check-in and clears the draft, in one transaction.
+    pub fn finish_draft(&mut self, date: NaiveDate, balances: &[AccountBalance], movements: &[Movement]) -> Result<i64> {
+        self.daily_backup()?;
+        let tx = self.conn.transaction()?;
+        let id = insert_check_in(&tx, date, None, balances, movements)?;
+        tx.execute("DELETE FROM check_in_draft", [])?;
+        tx.commit()?;
+        Ok(id)
     }
 
     /// Backs up before the first change of each day, so a server left running
@@ -494,9 +528,9 @@ fn insert_check_in(
     }
     for m in movements {
         tx.execute(
-            "INSERT INTO movements (check_in_id, account_id, kind, cents, counterpart_account_id, employer)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            params![id, m.account_id, m.kind.as_str(), m.cents.0, m.counterpart_account_id, m.employer],
+            "INSERT INTO movements (check_in_id, account_id, kind, cents, counterpart_account_id, employer, date)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![id, m.account_id, m.kind.as_str(), m.cents.0, m.counterpart_account_id, m.employer, m.date],
         )?;
     }
     Ok(id)

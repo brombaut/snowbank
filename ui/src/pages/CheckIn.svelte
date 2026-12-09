@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { addCheckIn, deleteCheckIn, previewCheckIn, type AccountKind, type CheckInResult, type NewCheckIn } from '../api';
+  import { deleteCheckIn, deleteDraft, finishDraft, getDraft, putDraft, type AccountKind, type CheckInResult, type Draft, type DraftMove } from '../api';
   import { data, liability, run, tracksMovements } from '../data.svelte';
   import { daysBetween, formatAmount, formatDate, formatDayMonth, formatDayMonthLong, t } from '../i18n';
   import { centsToInput, parseCents } from '../money';
@@ -11,129 +11,153 @@
 
   const today = new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD, local time
   const registered: AccountKind[] = ['tfsa', 'rrsp', 'fhsa'];
+  const isDate = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(`${v}T00:00:00Z`));
 
-  /** What the user typed in a row. `other`: money moved directly from or to another institution. */
-  interface Row { balance: string; moneyIn: string; moneyOut: string; employer: string; other: boolean }
-  /** A direct transfer inferred between two accounts of the same kind. */
-  interface Pair { key: string; from: number; to: number; amount: number }
-  type Amounts = { balance: number; moneyIn: number; moneyOut: number; employer: number };
+  /** A money moved entry as typed. other: '' (outside Snowbank), 'inst' (direct transfer, another institution) or an account id. */
+  interface MoveRow { date: string; account: number; kind: 'contribution' | 'withdrawal' | 'employer'; other: string; amount: string }
 
+  let loaded = $state(false);
+  let hasDraft = $state(false);
+  let savedAt = $state<Date | null>(null);
   let date = $state(today);
-  let rows = $state<Record<number, Row>>({});
-  let rejected = $state<string[]>([]); // pairs the user said were a withdrawal and a contribution
-  let confirmed = $state<string[]>([]); // pairs whose note the user has dismissed
+  let rows = $state<Record<number, { balance: string }>>({});
+  let moves = $state<MoveRow[]>([]);
   let step = $state<1 | 2>(1);
   let showAll = $state(false);
   let preview = $state<CheckInResult | null>(null);
   let problem = $state('');
   let confirmDelete = $state<number | null>(null);
+  let confirmDiscard = $state(false);
+  let lastSaved = ''; // the draft as last saved, as JSON
 
   const nw = $derived(data.nw!);
   const lastDate = $derived(data.checkIns.at(-1)?.date ?? null);
-  const nameOf = (id: number | null | undefined) => nw.accounts.find((l) => l.account.id === id)?.account.name ?? '';
+  const tracked = $derived(nw.accounts.filter((l) => tracksMovements(l.account.kind)).map((l) => l.account));
+  const accountOf = (id: number | string) => nw.accounts.find((l) => String(l.account.id) === String(id))?.account;
+  const nameOf = (id: number | null | undefined) => (id == null ? '' : (accountOf(id)?.name ?? ''));
 
-  // Fill in last values whenever the data reloads (after a save or delete).
-  $effect.pre(() => {
+  /** Fills the sheet from the open check-in, or from the last balances when there is none. */
+  async function load() {
+    const d = await getDraft();
+    const typed = new Map((d?.balances ?? []).map((b) => [b.account_id, b.cents]));
+    hasDraft = d !== null;
+    date = d?.date ?? today;
     rows = Object.fromEntries(
-      data.nw!.accounts.map((l) => [
-        l.account.id,
-        { balance: l.balance ? centsToInput(l.balance.cents) : '', moneyIn: '', moneyOut: '', employer: '', other: false },
-      ]),
+      nw.accounts.map((l) => {
+        const cents = typed.get(l.account.id) ?? l.balance?.cents;
+        return [l.account.id, { balance: cents == null ? '' : centsToInput(cents) }];
+      }),
     );
-    [rejected, confirmed, step] = [[], [], 1];
-  });
+    moves = (d?.moves ?? []).map((m) => ({
+      date: m.date,
+      account: m.account_id,
+      kind: m.employer ? 'employer' : m.kind,
+      other: m.other_institution ? 'inst' : m.other_account_id == null ? '' : String(m.other_account_id),
+      amount: centsToInput(m.cents),
+    }));
+    const body = build();
+    lastSaved = JSON.stringify(body);
+    [step, preview, problem] = [1, null, ''];
+    if (hasDraft) await refreshPreview(++seq);
+    loaded = true;
+  }
+  load();
 
-  /** A row's amounts in cents (liabilities as the amount owed), or the text that isn't an amount. */
-  function amounts(id: number, kind: AccountKind): Amounts | string {
-    const r = rows[id];
-    const out: number[] = [];
-    for (const v of [r.balance, r.moneyIn, r.moneyOut, r.employer]) {
-      const c = v.trim() ? parseCents(v) : 0;
-      if (c === null) return v;
-      out.push(c);
+  /** The draft as typed, or the text that isn't an amount or a date. */
+  function build(): Draft | string {
+    const balances: Draft['balances'] = [];
+    for (const { account: a } of nw.accounts) {
+      const v = rows[a.id]?.balance.trim();
+      if (!v) continue;
+      const cents = parseCents(v);
+      if (cents === null) return t('check_in.bad_amount', { value: v });
+      balances.push({ account_id: a.id, cents: liability(a.kind) ? Math.abs(cents) : cents });
     }
-    const [balance, moneyIn, moneyOut, employer] = out;
-    return { balance: liability(kind) ? Math.abs(balance) : balance, moneyIn: Math.abs(moneyIn), moneyOut: Math.abs(moneyOut), employer: Math.abs(employer) };
+    const out: DraftMove[] = [];
+    for (const m of moves) {
+      if (!m.amount.trim()) continue;
+      const cents = parseCents(m.amount);
+      if (cents === null || cents <= 0) return t('check_in.bad_amount', { value: m.amount });
+      if (!isDate(m.date)) return t('check_in.bad_date', { value: m.date });
+      out.push({
+        date: m.date,
+        account_id: m.account,
+        kind: m.kind === 'employer' ? 'contribution' : m.kind,
+        cents,
+        other_account_id: m.other && m.other !== 'inst' ? Number(m.other) : null,
+        other_institution: m.other === 'inst',
+        employer: m.kind === 'employer',
+      });
+    }
+    if (!isDate(date)) return t('check_in.bad_date', { value: date });
+    return { date, balances, moves: out };
   }
 
-  // Money out of one registered account and into another of the same kind is
-  // taken as a direct transfer, unless the user says otherwise.
-  const pairs = $derived.by(() => {
-    const found: Pair[] = [];
-    for (const kind of registered) {
-      const accounts = nw.accounts.filter((l) => l.account.kind === kind && rows[l.account.id]);
-      const used = new Set<number>();
-      for (const out of accounts) {
-        const a = amounts(out.account.id, kind);
-        if (typeof a === 'string' || !a.moneyOut) continue;
-        for (const into of accounts) {
-          const b = amounts(into.account.id, kind);
-          const key = `${out.account.id}-${into.account.id}`;
-          if (into.account.id === out.account.id || used.has(into.account.id) || typeof b === 'string' || !b.moneyIn || rejected.includes(key)) continue;
-          used.add(into.account.id);
-          found.push({ key, from: out.account.id, to: into.account.id, amount: Math.min(a.moneyOut, b.moneyIn) });
-          break;
-        }
-      }
+  async function refreshPreview(mine: number) {
+    try {
+      const r = await finishDraft(true);
+      if (mine === seq) [preview, problem] = [r, ''];
+    } catch (e) {
+      if (mine === seq) [preview, problem] = [null, e instanceof Error ? e.message : String(e)];
     }
-    return found;
-  });
-
-  /** The check-in from rows that changed, or a message saying why there isn't one. */
-  function build(): NewCheckIn | string {
-    const body: NewCheckIn = { date, balances: [], movements: [] };
-    for (const line of nw.accounts) {
-      const { id, kind } = line.account;
-      if (!rows[id]) continue;
-      const a = amounts(id, kind);
-      if (typeof a === 'string') return t('check_in.bad_amount', { value: a });
-      const changed = !line.balance || a.balance !== line.balance.cents;
-      if (!rows[id].balance.trim() || (!changed && !a.moneyIn && !a.moneyOut)) continue;
-      body.balances.push({ account_id: id, cents: a.balance });
-      const other = rows[id].other;
-      let restOut = a.moneyOut;
-      let restIn = a.moneyIn;
-      for (const p of pairs) {
-        if (p.from === id) {
-          body.movements!.push({ account_id: id, kind: 'transfer_out', cents: p.amount, counterpart_account_id: p.to });
-          restOut -= p.amount;
-        }
-        if (p.to === id) {
-          body.movements!.push({ account_id: id, kind: 'transfer_in', cents: p.amount, counterpart_account_id: p.from });
-          restIn -= p.amount;
-        }
-      }
-      if (restOut > 0) body.movements!.push({ account_id: id, kind: other ? 'transfer_out' : 'withdrawal', cents: restOut });
-      const employer = Math.min(a.employer, restIn);
-      if (employer > 0) body.movements!.push({ account_id: id, kind: 'contribution', cents: employer, employer: true });
-      if (restIn - employer > 0) body.movements!.push({ account_id: id, kind: other ? 'transfer_in' : 'contribution', cents: restIn - employer });
-    }
-    return body.balances.length ? body : t('check_in.nothing');
   }
 
-  const current = $derived(build());
-  const inCheckIn = (id: number) => typeof current !== 'string' && current.balances.some((b) => b.account_id === id);
-  const newBalance = (id: number) => (typeof current === 'string' ? null : (current.balances.find((b) => b.account_id === id)?.cents ?? null));
-
-  // Preview as the user types: changes, flags and room come from the engine.
+  // Saves the draft as the user types, then previews it: changes, flags and
+  // room come from the engine.
   let seq = 0;
   $effect(() => {
-    const body = current;
+    const body = build();
+    if (!loaded) return;
     const mine = ++seq;
     if (typeof body === 'string') {
       [preview, problem] = [null, body];
       return;
     }
+    const json = JSON.stringify(body);
+    if (json === lastSaved) return;
     const timer = setTimeout(async () => {
       try {
-        const result = await previewCheckIn(body);
-        if (mine === seq) [preview, problem] = [result, ''];
+        await putDraft(body);
+        [lastSaved, hasDraft, savedAt] = [json, true, new Date()];
       } catch (e) {
         if (mine === seq) [preview, problem] = [null, e instanceof Error ? e.message : String(e)];
+        return;
       }
-    }, 250);
+      await refreshPreview(mine);
+    }, 400);
     return () => clearTimeout(timer);
   });
+
+  /** Money in and out of each account from the entries, both ends of a move between tracked accounts. */
+  const moved = $derived.by(() => {
+    const total: Record<number, { in: number; out: number }> = {};
+    const add = (id: number, dir: 'in' | 'out', c: number) => {
+      total[id] ??= { in: 0, out: 0 };
+      total[id][dir] += c;
+    };
+    for (const m of moves) {
+      const c = parseCents(m.amount);
+      if (!c || c < 0) continue;
+      const inward = m.kind !== 'withdrawal';
+      add(m.account, inward ? 'in' : 'out', c);
+      const o = m.other && m.other !== 'inst' ? accountOf(m.other) : undefined;
+      if (o && tracksMovements(o.kind)) add(o.id, inward ? 'out' : 'in', c);
+    }
+    return total;
+  });
+
+  const typedCents = (id: number) => {
+    const v = rows[id]?.balance.trim();
+    const c = v ? parseCents(v) : null;
+    const a = accountOf(id);
+    return c === null || !a ? null : liability(a.kind) ? Math.abs(c) : c;
+  };
+  /** Recorded when finished: a changed balance, or money moved. */
+  const inCheckIn = (id: number) => {
+    const line = nw.accounts.find((l) => l.account.id === id);
+    const c = typedCents(id);
+    return (c !== null && c !== line?.balance?.cents) || id in moved;
+  };
 
   const changeFor = (id: number) => preview?.change.accounts.find((c) => c.account_id === id);
   const roomLine = $derived(
@@ -148,52 +172,40 @@
     ),
   );
 
-  function save() {
-    const body = build();
-    if (typeof body === 'string') return;
+  function addMove() {
+    const first = tracked[0];
+    if (first) moves.push({ date: today < date ? today : date, account: first.id, kind: 'contribution', other: '', amount: '' });
+  }
+
+  function finish() {
     run(async () => {
-      await addCheckIn(body);
+      await finishDraft(false);
       location.hash = '#/';
     });
   }
-</script>
 
-{#snippet kindCell(id: number, kind: AccountKind)}
-  {@const asTo = pairs.find((p) => p.to === id)}
-  {@const asFrom = pairs.find((p) => p.from === id)}
-  {@const a = amounts(id, kind)}
-  {#if asTo}
-    <span class="cfp-badge plain">← {nameOf(asTo.from)}</span>
-    <span class="cfp-caption">{t('check_in.transfer_amount', { amount: formatAmount(asTo.amount) })}</span>
-  {:else if asFrom}
-    <span class="cfp-badge plain">→ {nameOf(asFrom.to)}</span>
-    <span class="cfp-caption">{t('check_in.transfer')}</span>
-  {:else if typeof a !== 'string' && (a.moneyIn || a.moneyOut)}
-    {#if rows[id].other}
-      <button class="cfp-badge plain link" type="button" title={t('check_in.undo_other')} disabled={step === 2} onclick={() => (rows[id].other = false)}>
-        {t('check_in.transfer_other')}
-      </button>
-    {:else if step === 1}
-      <button class="cfp-btn quiet small" type="button" onclick={() => (rows[id].other = true)}>{t('check_in.mark_transfer')}</button>
-    {/if}
-  {/if}
-  {#if kind === 'rrsp' && typeof a !== 'string' && a.moneyIn > 0}
-    {#if step === 1}
-      <label class="employer cfp-caption">{t('check_in.incl_employer')}
-        <input class="mini" inputmode="decimal" placeholder="0.00" aria-label={`${nameOf(id)}: ${t('check_in.incl_employer')}`} bind:value={rows[id].employer} />
-      </label>
-    {:else if a.employer}
-      <span class="cfp-caption">{t('check_in.incl_employer')} {formatAmount(a.employer)}</span>
-    {/if}
-  {/if}
-{/snippet}
+  function discard() {
+    run(async () => {
+      await deleteDraft();
+      confirmDiscard = false;
+      savedAt = null;
+      await load();
+      return false;
+    });
+  }
+</script>
 
 <header class="cfp-pagehead">
   <div>
     <p class="cfp-label">{t('check_in.label')} · {t('check_in.step', { n: step })}</p>
     <h1 class="cfp-display">{t(step === 1 ? 'check_in.title' : 'check_in.review_title', { date: formatDayMonthLong(date || today) })}</h1>
-    {#if step === 1 && lastDate}
-      <dl class="cfp-meta"><div><dt>{t('check_in.filled_from')}</dt><dd>{formatDate(lastDate)}</dd></div></dl>
+    {#if step === 1 && (lastDate || hasDraft)}
+      <dl class="cfp-meta">
+        {#if lastDate}<div><dt>{t('check_in.filled_from')}</dt><dd>{formatDate(lastDate)}</dd></div>{/if}
+        {#if hasDraft}
+          <div><dt>{t('check_in.draft')}</dt><dd>{savedAt ? t('check_in.saved_at', { time: savedAt.toLocaleTimeString('en-CA', { hour: '2-digit', minute: '2-digit', hour12: false }) }) : t('check_in.open')}</dd></div>
+        {/if}
+      </dl>
     {/if}
   </div>
   {#if step === 1}
@@ -213,7 +225,6 @@
         <th class="r new">{formatDayMonth(date || today)}</th>
         <th class="r num">{t('col.money_in')}</th>
         <th class="r num">{t('col.money_out')}</th>
-        <th class="kindcol">{t('col.kind')}</th>
         <th class="r">{t('col.change')}</th>
       </tr>
     </thead>
@@ -221,7 +232,7 @@
       {#each nw.accounts.filter((l) => step === 1 || inCheckIn(l.account.id)) as line, i (line.account.id)}
         {@const a = line.account}
         {@const c = changeFor(a.id)}
-        {@const v = amounts(a.id, a.kind)}
+        {@const mv = moved[a.id]}
         {#if rows[a.id]}
           <tr class:flag={preview?.flags.some((f) => f.account_id === a.id)}>
             <td class:quiet={!inCheckIn(a.id)}><Swatch colour={a.colour} />{a.name}</td>
@@ -235,23 +246,12 @@
               {#if step === 1}
                 <CellInput bind:value={rows[a.id].balance} liability={liability(a.kind)} col="balance" row={i} label={`${a.name}: ${formatDayMonth(date || today)}`} />
               {:else}
-                {@const b = newBalance(a.id)}
+                {@const b = typedCents(a.id)}
                 <Amount cents={b == null ? null : liability(a.kind) ? -b : b} />
               {/if}
             </td>
-            {#if tracksMovements(a.kind)}
-              <td class="r cell-edit">
-                {#if step === 1}<CellInput bind:value={rows[a.id].moneyIn} placeholder="0.00" col="in" row={i} label={`${a.name}: ${t('col.money_in')}`} />
-                {:else}<Amount cents={typeof v === 'string' || !v.moneyIn ? null : v.moneyIn} />{/if}
-              </td>
-              <td class="r cell-edit">
-                {#if step === 1}<CellInput bind:value={rows[a.id].moneyOut} placeholder="0.00" col="out" row={i} label={`${a.name}: ${t('col.money_out')}`} />
-                {:else}<Amount cents={typeof v === 'string' || !v.moneyOut ? null : v.moneyOut} />{/if}
-              </td>
-              <td class="kind">{@render kindCell(a.id, a.kind)}</td>
-            {:else}
-              <td></td><td></td><td></td>
-            {/if}
+            <td class="r"><Amount cents={mv?.in || null} /></td>
+            <td class="r"><Amount cents={mv?.out || null} /></td>
             <td class="r"><Amount cents={inCheckIn(a.id) && c?.start != null ? c.change : null} change /></td>
           </tr>
         {/if}
@@ -260,31 +260,71 @@
   </table>
 </section>
 
+{#if tracked.length}
+  <section class="cfp-panel sheet">
+    <header>
+      <h2 class="cfp-heading">{t('check_in.moves')}</h2>
+      {#if step === 1}<button class="cfp-btn quiet" type="button" onclick={addMove}>{t('check_in.add_move')}</button>{/if}
+    </header>
+    {#if moves.length}
+      <table class="cfp-sheet moves">
+        <thead>
+          <tr class="hdr">
+            <th class="mdate">{t('col.date')}</th>
+            <th>{t('col.account')}</th>
+            <th>{t('col.kind')}</th>
+            <th>{t('col.from_to')}</th>
+            <th class="r num">{t('col.amount')}</th>
+            {#if step === 1}<th class="rm"></th>{/if}
+          </tr>
+        </thead>
+        <tbody>
+          {#each moves as m, i (i)}
+            {@const a = accountOf(m.account)}
+            {#if step === 1}
+              <tr>
+                <td class="cell-edit"><input class="cell mono" aria-label={t('col.date')} inputmode="numeric" placeholder="YYYY-MM-DD" maxlength="10" class:bad={!isDate(m.date)} bind:value={m.date} /></td>
+                <td class="cell-edit">
+                  <select class="cell" aria-label={t('col.account')} bind:value={m.account} onchange={() => { if (m.kind === 'employer' && accountOf(m.account)?.kind !== 'rrsp') m.kind = 'contribution'; if (String(m.account) === m.other || (m.other === 'inst' && !registered.includes(accountOf(m.account)!.kind))) m.other = ''; }}>
+                    {#each tracked as o (o.id)}<option value={o.id}>{o.name}</option>{/each}
+                  </select>
+                </td>
+                <td class="cell-edit">
+                  <select class="cell" aria-label={t('col.kind')} bind:value={m.kind} onchange={() => { if (m.kind === 'employer') m.other = ''; }}>
+                    <option value="contribution">{t('move.contribution')}</option>
+                    <option value="withdrawal">{t('move.withdrawal')}</option>
+                    {#if a?.kind === 'rrsp'}<option value="employer">{t('move.employer')}</option>{/if}
+                  </select>
+                </td>
+                <td class="cell-edit">
+                  <select class="cell" aria-label={t('col.from_to')} bind:value={m.other} disabled={m.kind === 'employer'}>
+                    <option value="">{t('move.outside')}</option>
+                    {#if a && registered.includes(a.kind)}<option value="inst">{t('move.institution')}</option>{/if}
+                    {#each nw.accounts.filter((l) => l.account.id !== m.account) as l (l.account.id)}<option value={String(l.account.id)}>{l.account.name}</option>{/each}
+                  </select>
+                </td>
+                <td class="r cell-edit"><CellInput bind:value={m.amount} placeholder="0.00" col="move" row={i} label={`${a?.name ?? ''}: ${t('col.amount')}`} /></td>
+                <td class="r rm"><button class="cfp-btn quiet small-x" type="button" title={t('check_in.remove_move')} aria-label={t('check_in.remove_move')} onclick={() => moves.splice(i, 1)}>×</button></td>
+              </tr>
+            {:else if m.amount.trim()}
+              <tr>
+                <td class="cfp-num">{formatDate(m.date)}</td>
+                <td><Swatch colour={a?.colour ?? 'teal'} />{a?.name}</td>
+                <td>{t(`move.${m.kind}`)}</td>
+                <td>{m.other === 'inst' ? t('move.institution') : m.other ? nameOf(Number(m.other)) : '—'}</td>
+                <td class="r"><Amount cents={parseCents(m.amount)} /></td>
+              </tr>
+            {/if}
+          {/each}
+        </tbody>
+      </table>
+    {/if}
+  </section>
+{/if}
+
 <div class="below">
   <div class="notes">
-    {#each pairs.filter((p) => !confirmed.includes(p.key)) as p (p.key)}
-      {@const from = nw.accounts.find((l) => l.account.id === p.from)!}
-      <div class="cfp-note caution" role="status">
-        <Tri />
-        <div>
-          <p class="cfp-heading caution-text">{t('check_in.flag_heading', { account: from.account.name })}</p>
-          <p>
-            {t('check_in.pair_note', {
-              from: from.account.name,
-              before: formatAmount(from.balance?.cents ?? 0),
-              after: formatAmount(newBalance(p.from) ?? from.balance?.cents ?? 0),
-              to: nameOf(p.to),
-            })}{#if from.account.kind === 'tfsa'}{t('check_in.pair_note_tfsa')}{/if}{t('check_in.pair_note_end')}
-          </p>
-          <p class="actions-row">
-            <button class="cfp-btn" type="button" onclick={() => (confirmed = [...confirmed, p.key])}>{t('check_in.keep_transfer')}</button>
-            <button class="cfp-btn quiet" type="button" onclick={() => (rejected = [...rejected, p.key])}>{t('check_in.was_withdrawal')}</button>
-          </p>
-        </div>
-      </div>
-    {/each}
     {#each preview?.flags ?? [] as f (f.message)}
-      {@const involved = rejected.filter((k) => k.split('-').map(Number).includes(f.account_id ?? -1))}
       <div class="cfp-note caution" role="status">
         <Tri />
         <div>
@@ -292,11 +332,6 @@
             {f.account_id ? t('check_in.flag_heading', { account: nameOf(f.account_id) }) : t('check_in.flag_heading_general')}
           </p>
           <p>{f.message}</p>
-          {#if f.code === 'withdraw_redeposit' && involved.length}
-            <p class="actions-row">
-              <button class="cfp-btn" type="button" onclick={() => (rejected = rejected.filter((k) => !involved.includes(k)))}>{t('check_in.mark_both')}</button>
-            </p>
-          {/if}
         </div>
       </div>
     {/each}
@@ -327,11 +362,17 @@
     </table>
     <div class="cfp-pad actions">
       {#if step === 1}
-        <button class="cfp-btn" type="button" onclick={() => history.back()}>{t('check_in.back')}</button>
-        <button class="cfp-btn primary" type="button" disabled={!preview} onclick={() => (step = 2)}>{t('check_in.review')}</button>
+        {#if confirmDiscard}
+          <span class="cfp-caption confirm">{t('check_in.discard_confirm')}</span>
+          <button class="cfp-btn" type="button" onclick={discard}>{t('check_in.discard_yes')}</button>
+          <button class="cfp-btn quiet" type="button" onclick={() => (confirmDiscard = false)}>{t('check_in.cancel')}</button>
+        {:else}
+          {#if hasDraft}<button class="cfp-btn quiet" type="button" onclick={() => (confirmDiscard = true)}>{t('check_in.discard')}</button>{/if}
+          <button class="cfp-btn primary" type="button" disabled={!preview} onclick={() => (step = 2)}>{t('check_in.review')}</button>
+        {/if}
       {:else}
         <button class="cfp-btn" type="button" onclick={() => (step = 1)}>{t('check_in.back')}</button>
-        <button class="cfp-btn primary" type="button" disabled={!preview} onclick={save}>{t('check_in.save')}</button>
+        <button class="cfp-btn primary" type="button" disabled={!preview} onclick={finish}>{t('check_in.finish')}</button>
       {/if}
     </div>
   </div>
@@ -385,26 +426,25 @@
   .sheet { overflow: hidden; }
   .name { width: 20%; }
   .num { width: 11%; }
-  .kindcol { width: 22%; }
+  .mdate { width: 130px; }
+  .rm { width: 40px; }
+  .moves .cell { width: 100%; height: 34px; border: 0; background: transparent; font: 14px var(--font-sans); color: var(--ink); padding: 0; outline: none; }
+  .moves .cell:disabled { color: var(--ink-3); }
+  .moves .mono { font: 13px var(--font-mono); }
+  .moves .bad { color: var(--debit); }
+  .small-x { height: 22px; padding: 0 var(--space-1); }
+  .confirm { align-self: center; }
   .pastdate { width: 160px; }
   .cfp-sheet thead tr.hdr th.new { background: var(--ice-tint); color: var(--ice); }
   .quiet { color: var(--ink-3); }
   .last :global(.cfp-num:not(.is-neg)) { color: var(--ink-3); }
   /* Typing on the sheet: the active cell gets the ice outline, its row the tint. */
-  .checkin tbody tr:focus-within td { background: var(--ice-tint); }
-  .checkin td.cell-edit:focus-within { outline: 2px solid var(--ice); outline-offset: -2px; background: var(--sheet); }
-  .checkin td.cell-edit { padding-top: 0; padding-bottom: 0; }
-  .kind { font-size: 12px; }
-  .kind .cfp-caption { margin-left: var(--space-1); }
-  .small { height: 22px; font-size: 12px; padding: 0 var(--space-1); visibility: hidden; }
-  tr:hover .small, tr:focus-within .small { visibility: visible; }
-  .link { cursor: pointer; }
-  .employer { display: flex; align-items: center; gap: var(--space-1); margin-top: 2px; }
-  .mini { width: 80px; height: 22px; border: 1px solid var(--rule); background: var(--sheet); text-align: right; font: 12px var(--font-mono); padding: 0 var(--space-1); }
+  .checkin tbody tr:focus-within td, .moves tbody tr:focus-within td { background: var(--ice-tint); }
+  .checkin td.cell-edit:focus-within, .moves td.cell-edit:focus-within { outline: 2px solid var(--ice); outline-offset: -2px; background: var(--sheet); }
+  .checkin td.cell-edit, .moves td.cell-edit { padding-top: 0; padding-bottom: 0; }
   .below { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: var(--space-6); align-items: start; }
   .notes { display: flex; flex-direction: column; gap: var(--space-3); }
   .caution-text { color: var(--caution); }
-  .actions-row { margin-top: var(--space-2); display: flex; gap: var(--space-2); }
   .summary { background: transparent; }
   .actions { display: flex; justify-content: flex-end; gap: var(--space-2); }
   .more { border-top: 1px solid var(--rule); padding-top: var(--space-2); padding-bottom: var(--space-2); }

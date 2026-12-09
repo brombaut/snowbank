@@ -227,8 +227,8 @@ async fn movements_shares_and_flags() {
                 "movements": [{"account_id": tfsa, "kind": "withdrawal", "cents": -5}]}),
          "Amounts moved must be positive; the kind gives the direction (TFSA)."),
         (json!({"date": "2026-03-31", "balances": [{"account_id": tfsa, "cents": 1}],
-                "movements": [{"account_id": tfsa, "kind": "contribution", "cents": 5, "counterpart_account_id": joint}]}),
-         "Only a transfer can name another account."),
+                "movements": [{"account_id": tfsa, "kind": "contribution", "cents": 5, "date": "2026-04-02"}]}),
+         "Money moved on 2026-04-02 is after the check-in's date (2026-03-31) (TFSA)."),
     ];
     for (body, msg) in refused {
         let (s, e) = call(&app, "POST", "/api/check-ins", Some(body)).await;

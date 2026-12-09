@@ -89,3 +89,10 @@ export async function importHistory(layout: 'wide' | 'long', name: string, csv: 
 }
 export const deleteImport = (id: number) => call<void>('DELETE', `/api/imports/${id}`);
 export const deleteCheckIn = (id: number) => call<void>('DELETE', `/api/check-ins/${id}`);
+export type Draft = S['Draft'];
+export type DraftMove = S['DraftMove'];
+export const getDraft = () => call<Draft | null>('GET', '/api/check-ins/draft');
+export const putDraft = (body: Draft) => call<Draft>('PUT', '/api/check-ins/draft', body);
+export const deleteDraft = () => call<void>('DELETE', '/api/check-ins/draft');
+export const finishDraft = (preview: boolean) =>
+  call<CheckInResult>('POST', `/api/check-ins/draft/finish${preview ? '?preview=true' : ''}`);

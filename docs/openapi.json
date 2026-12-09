@@ -303,6 +303,125 @@
         }
       }
     },
+    "/api/check-ins/draft": {
+      "get": {
+        "tags": [],
+        "summary": "The open check-in, or null if there is none.",
+        "operationId": "get_draft",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Draft"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [],
+        "summary": "Saves the open check-in as entered so far. It is checked when previewed or finished.",
+        "operationId": "put_draft",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Draft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Draft"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [],
+        "summary": "Discards the open check-in.",
+        "operationId": "delete_draft",
+        "responses": {
+          "204": {
+            "description": "Discarded"
+          }
+        }
+      }
+    },
+    "/api/check-ins/draft/finish": {
+      "post": {
+        "tags": [],
+        "summary": "Finishes the open check-in: saves it as a check-in and clears the draft.\nOnly balances that changed, and accounts with money moved, are recorded.\nWith `preview=true`, returns the result without saving.",
+        "operationId": "finish_draft",
+        "parameters": [
+          {
+            "name": "preview",
+            "in": "query",
+            "description": "Return the result without saving.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Preview, not saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckInResult"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckInResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/check-ins/{id}": {
       "delete": {
         "tags": [],
@@ -1477,6 +1596,78 @@
           }
         }
       },
+      "Draft": {
+        "type": "object",
+        "description": "The open check-in: what has been entered so far this month. Saved as it\nis entered, and turned into a check-in when finished.",
+        "required": [
+          "date"
+        ],
+        "properties": {
+          "balances": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NewBalance"
+            },
+            "description": "Balances entered so far, changed or not. Liabilities are the amount owed."
+          },
+          "date": {
+            "type": "string",
+            "format": "date",
+            "description": "The check-in's date."
+          },
+          "moves": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DraftMove"
+            },
+            "description": "Money put in or taken out during the month, one entry each."
+          }
+        }
+      },
+      "DraftMove": {
+        "type": "object",
+        "description": "Money put into or taken out of an investment, registered or property account.",
+        "required": [
+          "date",
+          "account_id",
+          "kind",
+          "cents"
+        ],
+        "properties": {
+          "account_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "cents": {
+            "$ref": "#/components/schemas/Cents",
+            "description": "Always positive."
+          },
+          "date": {
+            "type": "string",
+            "format": "date",
+            "description": "The day the money moved."
+          },
+          "employer": {
+            "type": "boolean",
+            "description": "A contribution made by an employer (a group RRSP, say)."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/MoveKind"
+          },
+          "other_account_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Where the money came from (a contribution) or went to (a withdrawal),\nwhen it is an account in Snowbank. A cash account is noted only: its\nbalance already shows the money. A registered account that allows a\ndirect transfer (same kind, or RRSP and FHSA) makes it a direct\ntransfer. Any other account gets the matching withdrawal or contribution."
+          },
+          "other_institution": {
+            "type": "boolean",
+            "description": "Moved by direct transfer from or to a registered account at an\ninstitution that isn't in Snowbank."
+          }
+        }
+      },
       "ErrorBody": {
         "type": "object",
         "required": [
@@ -1949,6 +2140,13 @@
           }
         }
       },
+      "MoveKind": {
+        "type": "string",
+        "enum": [
+          "contribution",
+          "withdrawal"
+        ]
+      },
       "Movement": {
         "type": "object",
         "description": "Money moved in or out of an account since its previous check-in.",
@@ -1972,7 +2170,15 @@
               "null"
             ],
             "format": "int64",
-            "description": "For a transfer, the other account when it is tracked in Snowbank."
+            "description": "The other account, when it is tracked in Snowbank. For a transfer, the\nregistered account at the other end. For a contribution or withdrawal,\nthe cash account the money came from or went to: a note only."
+          },
+          "date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "The day the money moved; null means the check-in's date. Room counts\nthe movement in this date's year."
           },
           "employer": {
             "type": "boolean",

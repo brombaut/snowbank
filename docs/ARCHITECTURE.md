@@ -62,8 +62,8 @@ through the API.
 Alpha:
 - An agent on the same machine (e.g. over SSH) calls the API on
   localhost.
-- Writes that change many figures (check-ins, history import) accept
-  `preview=true`: the server returns what would change, including
+- Writes that change many figures (check-ins, finishing the open
+  check-in, history import) accept `preview=true`: the server returns what would change, including
   flags, without saving. The caller then commits. Imports are undoable
   batches.
 - Error messages say what is wrong in the user's terms ("TFSA
@@ -109,9 +109,19 @@ calculated by the engine on each request; Alpha has no cached totals.
 | Profile (birth year, province, first-FHSA year, …) | Net worth, assets vs. liabilities |
 | Accounts (type, ownership share), loan details | Change since last check-in, contributions vs. growth, payoff date |
 | Check-ins: a date and balances for the accounts touched | Contribution room per pool |
-| Money movements in a check-in: contribution, withdrawal, or direct transfer (with the other account) | Savings pace, 12-month average |
+| Money movements in a check-in: contribution, withdrawal, or direct transfer (with the other account), each with the day it moved | Savings pace, 12-month average |
+| The open check-in: a draft of the month's check-in | |
 | Room starting points copied from CRA (My Account or Notice of Assessment) | Flags (large jump, withdraw-and-redeposit, over-contribution) |
 | Import batches (each record notes its batch) | Projected values |
+
+**The check-in is open through the month.** Balances and money moved are
+entered into a draft as they happen and saved as typed; finishing it
+makes the check-in. Only finished check-ins count in any figure. Each
+amount moved has its own date, and contribution room counts it in that
+date's year. Money moved names where it came from or went to: a cash
+account is a note only (its balance already shows the money leaving);
+another registered account that allows it makes a direct transfer; any
+other investment account gets the matching withdrawal or contribution.
 
 **Check-ins are partial.** A check-in records only the accounts the user
 updated. An account's balance on any date is its latest recorded balance
@@ -166,7 +176,7 @@ with the platform's locale formatting (`en-CA` in Alpha, `fr-CA` from
 Tests are **end-to-end scenarios**: a synthetic data set is written
 through the API, and the figures read back are checked against values
 worked out by hand. Each scenario covers a real workflow (a year of
-check-ins, a TFSA withdraw-and-redeposit, a partial check-in, a format
+check-ins, a TFSA withdraw-and-redeposit, a partial check-in, an open check-in finished at month end, a format
 migration on a temporary data folder).
 
 No per-function unit tests by default. Add a narrower test only where a

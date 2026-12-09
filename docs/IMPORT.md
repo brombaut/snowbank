@@ -51,12 +51,17 @@ date,account,record,amount,counterpart
 ```
 
 - Columns: `date`, `account`, `record`, `amount`, and optionally
-  `counterpart`. Their order doesn't matter.
+  `counterpart` and `moved_on`. Their order doesn't matter.
 - `record` is one of `balance`, `contribution`, `employer_contribution`
   (made by an employer, to a group RRSP say), `withdrawal`, `transfer_in`,
   `transfer_out`. Transfers are direct transfers between
   registered accounts; `counterpart` names the other account when it is
-  in Snowbank.
+  in Snowbank. On a contribution or withdrawal, `counterpart` can name
+  the cash account the money came from or went to, as a note.
+- `moved_on` is the day the money moved, `YYYY-MM-DD`, when it isn't the
+  row's date (a contribution made on 20 December and recorded in the
+  January check-in). Contribution room counts it in that day's year. It
+  can't be after the row's date.
 - Amounts are positive; the record type gives the direction.
 - Money moved on a date needs that account's balance on the same date.
 - Long files are taken to record all money moved: an account with

@@ -28,14 +28,15 @@ worth, change, savings, room, payoff dates) is calculated from it on
 request. The schema is a documented contract: the migrations in
 [`crates/storage/migrations/`](../crates/storage/migrations/) create it,
 with a comment on every table and column. Its format version is SQLite's
-`user_version` (currently 8).
+`user_version` (currently 9).
 
 | Table | One row per |
 |---|---|
 | `accounts` | Account: name, kind, your share in percent, colour |
 | `check_ins` | Check-in: a date, and the import it came from, if any |
 | `balances` | Balance recorded in a check-in, in cents, for the whole account; `movements_recorded = 0` for imported history without money in/out |
-| `movements` | Money moved in a check-in: contribution (`employer = 1` when the employer made it), withdrawal, or direct transfer in/out (with the other account) |
+| `movements` | Money moved in a check-in: contribution (`employer = 1` when the employer made it), withdrawal, or direct transfer in/out (with the other account); the day it moved; for a contribution or withdrawal, the account the money came from or went to |
+| `check_in_draft` | The open check-in: the month's balances and money moved entered so far, as JSON (one row at most) |
 | `import_batches` | History import, so it can be undone |
 | `profile` | Birth year, province, year the first FHSA was opened (one row) |
 | `room_starts` | Contribution room starting point copied from CRA (My Account or a Notice of Assessment) |
