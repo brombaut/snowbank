@@ -27,6 +27,9 @@ move items between the other lists as plans change.
 | 8 Dec 2026 | Alpha features: history import, contribution room (TFSA, RRSP, FHSA), savings pace, loan payoff, export, data folder choice, daily backups; screens rebuilt to the design mocks |
 | 8 Dec 2026 | Net worth by account chart, saved savings pace assumptions; the Alpha "done when" test passes |
 | 8 Dec 2026 | Open check-in: a draft saved through the month, dated money moved with where it came from, finished at month end |
+| 9 Dec 2026 | Each month uses the check-in closest to its last day; monthly change shown as labelled bars over a monthly sheet; plain headings throughout |
+| 11 Dec 2026 | Saved split into cash, invested and debt paid; a month reads the check-in closest to its end |
+| 12 Dec 2026 | Net worth looks back, Savings pace looks forward: Net worth shows the monthly change as stacked bars over a sheet for this year, 1 year, 5 years or all, with investment contributions as their own figure; hovering a month repeats its column of the sheet; money moved counts in the month of the day it moved; average and 3-month average lines; any calendar year can be picked; a new account's first balance counts as saved, with no separate "accounts added" figure |
 
 **Now**: Alpha in real use. Real net worth data goes in, and feedback is
 fixed as it comes.
@@ -285,7 +288,11 @@ trust the contribution room figures.
   (no room used); from another investment account, that account gets the
   matching withdrawal. Cash, credit card and loan accounts take a
   balance only. At month end the user finishes the check-in; only
-  finished check-ins count in the figures. For property, a value change
+  finished check-ins count in the figures. Monthly figures use the
+  check-in closest to each month's last day, so one dated the 3rd
+  counts for the month before. Money moved counts in the month of
+  the day it moved, whichever check-in holds it. An account first
+  recorded after the first check-in counts its opening balance as saved. For property, a value change
   counts as growth unless entered as money put in (a renovation).
 - **History import**: two documented layouts, no column mapping. *Wide*:
   one row per date and one column per account, headed by account name,
@@ -305,10 +312,12 @@ trust the contribution room figures.
 ### Features
 
 **Net worth**
-- Total, assets vs. liabilities, per-account history (stacked).
-- Change since last check-in and month over month.
-- Contributions vs. market growth: how much of the change is money put in
-  vs. investment return.
+- Total, assets vs. liabilities, and the change and investment
+  contributions over any calendar year, the last 1 or 5 years, or
+  everything, overall and per account.
+- Each month's change split into investment contributions, cash, debt
+  paid and market growth, as stacked bars over a sheet (by year for long
+  ranges): how much of the change is money put in vs. investment return.
 - Debt payoff progress and projected payoff date (from loan details).
 - *Nice to have:* milestones (first $50k, $100k…), per-account goals,
   best/worst months, year-over-year comparison.
@@ -316,7 +325,7 @@ trust the contribution room figures.
 **Savings pace** (first test of the thesis)
 - Savings per month, measured from balances (see Core concepts),
   employer contributions included.
-- "At your current pace": net worth projected forward from current
+- Projection: net worth projected forward from current
   balances, average monthly savings over the last 12 months (or as many
   as are recorded), and one return and one inflation assumption, both
   editable, defaulting to the Projection Assumption Guidelines (return

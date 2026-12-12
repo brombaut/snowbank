@@ -377,14 +377,13 @@ async fn contributions_vs_growth() {
     //   TFSA new bank   5,000.00   5,000.00     0      (transfer in on its first check-in)
     //   Chequing joint   -500.00    -500.00     0      (cash: whole change is put in)
     //   Visa             -300.00    -300.00     0      (debt: whole change is put in)
-    //   Brokerage           0          0        0      (20,000.00 added, not growth)
-    // Totals: change 450.00 + 20,000.00 added = 20,450.00 = 36,950.00 - 16,500.00;
-    // put in 200.00; growth 250.00.
+    //   Brokerage      20,000.00  20,000.00     0      (first recorded: its opening balance is put in)
+    // Totals: change 20,450.00 = 36,950.00 - 16,500.00; put in 20,200.00; growth 250.00.
     let (_, c) = call(&app, "GET", "/api/change?to=2026-02-28", None).await;
     assert_eq!(c, r["change"], "the check-in result reports the same change");
     assert_eq!(c["from"], "2026-01-31");
-    assert_eq!((c["change"].as_i64(), c["put_in"].as_i64(), c["growth"].as_i64(), c["added"].as_i64()),
-               (Some(20_450_00), Some(200_00), Some(250_00), Some(20_000_00)));
+    assert_eq!((c["change"].as_i64(), c["put_in"].as_i64(), c["growth"].as_i64()),
+               (Some(20_450_00), Some(20_200_00), Some(250_00)));
     let line = |id: i64| {
         let l = c["accounts"].as_array().unwrap().iter().find(|l| l["account_id"] == id).unwrap().clone();
         (l["change"].as_i64().unwrap(), l["put_in"].as_i64().unwrap(), l["growth"].as_i64().unwrap())
@@ -394,7 +393,7 @@ async fn contributions_vs_growth() {
     assert_eq!(line(new), (5_000_00, 5_000_00, 0));
     assert_eq!(line(chq), (-500_00, -500_00, 0));
     assert_eq!(line(visa), (-300_00, -300_00, 0));
-    assert_eq!(line(brokerage), (0, 0, 0));
+    assert_eq!(line(brokerage), (20_000_00, 20_000_00, 0));
 
     drop(app);
     std::fs::remove_dir_all(&dir).unwrap();

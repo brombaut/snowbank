@@ -70,26 +70,26 @@ async fn import_history() {
     // Totals: change 1,600.00 = put in 600.00 + growth 400.00 + unsplit 600.00
     let (_, c) = json_call(&app, "GET", "/api/change?from=2025-01-31&to=2025-03-31", None).await;
     assert_eq!(
-        (c["change"].as_i64(), c["put_in"].as_i64(), c["growth"].as_i64(), c["unsplit"].as_i64(), c["added"].as_i64()),
-        (Some(1_600_00), Some(600_00), Some(400_00), Some(600_00), Some(0))
+        (c["change"].as_i64(), c["put_in"].as_i64(), c["growth"].as_i64(), c["unsplit"].as_i64()),
+        (Some(1_600_00), Some(600_00), Some(400_00), Some(600_00))
     );
     let brokerage = c["accounts"].as_array().unwrap().iter().find(|l| l["change"] == 600_00).unwrap();
     assert!(brokerage["put_in"].is_null() && brokerage["growth"].is_null());
 
-    // Month by month (net worth; change = put in + growth + unsplit + added):
-    //   Jan  17,000.00   all 17,000.00 added (first balances)
+    // Month by month (net worth; change = put in + growth + unsplit):
+    //   Jan  17,000.00   no change: the first balances are the starting point
     //   Feb  17,400.00   +400.00 = 300.00 put in (TFSA 500.00, chequing -200.00) + 100.00 growth
     //   Mar  18,600.00   +1,200.00 = 300.00 put in (chequing) + 300.00 growth (TFSA) + 600.00 unsplit (brokerage)
     let (s, h) = json_call(&app, "GET", "/api/history?months=3&to=2025-03-31", None).await;
     assert_eq!(s, StatusCode::OK, "{h}");
     let rows: Vec<_> = h.as_array().unwrap().iter().map(|p| {
         let n = |k: &str| p[k].as_i64().unwrap();
-        (p["to"].as_str().unwrap().to_owned(), n("net_worth"), n("change"), n("put_in"), n("growth"), n("unsplit"), n("added"))
+        (p["to"].as_str().unwrap().to_owned(), n("net_worth"), n("change"), n("put_in"), n("growth"), n("unsplit"))
     }).collect();
     assert_eq!(rows, vec![
-        ("2025-01-31".into(), 17_000_00, 17_000_00, 0, 0, 0, 17_000_00),
-        ("2025-02-28".into(), 17_400_00, 400_00, 300_00, 100_00, 0, 0),
-        ("2025-03-31".into(), 18_600_00, 1_200_00, 300_00, 300_00, 600_00, 0),
+        ("2025-01-31".into(), 17_000_00, 0, 0, 0, 0),
+        ("2025-02-28".into(), 17_400_00, 400_00, 300_00, 100_00, 0),
+        ("2025-03-31".into(), 18_600_00, 1_200_00, 300_00, 300_00, 600_00),
     ]);
 
     // Long layout, the app's record format: April adds to the history.
@@ -102,6 +102,39 @@ async fn import_history() {
     // Mar 31 to Apr 30: TFSA +600.00 (400.00 in, 200.00 growth); Chequing -400.00 put in.
     let (_, c) = json_call(&app, "GET", "/api/change?from=2025-03-31&to=2025-04-30", None).await;
     assert_eq!((c["change"].as_i64(), c["put_in"].as_i64(), c["growth"].as_i64()), (Some(200_00), Some(0), Some(200_00)));
+
+    // Each month reads the check-in closest to its last day: 3 June is
+    // closer to 31 May than to 30 June, so May shows TFSA +300.00 and June
+    // nothing yet.
+    let (s, _) = csv(&app, "/api/imports?layout=long&name=may.csv", "date,account,record,amount\n2025-06-03,TFSA,balance,11800.00\n").await;
+    assert_eq!(s, StatusCode::CREATED);
+    let (_, h) = json_call(&app, "GET", "/api/history?months=2&to=2025-06-30", None).await;
+    let months: Vec<_> = h.as_array().unwrap().iter().map(|p| (p["to"].as_str().unwrap().to_owned(), p["change"].as_i64().unwrap())).collect();
+    assert_eq!(months, vec![("2025-05-31".into(), 300_00), ("2025-06-30".into(), 0)]);
+    // No check-in near 31 July, then one on 5 August: it is closer to
+    // 31 July than to 31 August, so July shows TFSA +200.00 and August nothing.
+    let (s, _) = csv(&app, "/api/imports?layout=long&name=july.csv", "date,account,record,amount\n2025-08-05,TFSA,balance,12000.00\n").await;
+    assert_eq!(s, StatusCode::CREATED);
+    let (_, h) = json_call(&app, "GET", "/api/history?months=3&to=2025-08-31", None).await;
+    let months: Vec<_> = h.as_array().unwrap().iter().map(|p| (p["to"].as_str().unwrap().to_owned(), p["change"].as_i64().unwrap())).collect();
+    assert_eq!(months, vec![("2025-06-30".into(), 0), ("2025-07-31".into(), 200_00), ("2025-08-31".into(), 0)]);
+    // Money moved counts in the month of the day it moved. September reads
+    // the 27 September check-in; the 300.00 contributed on 29 September is
+    // recorded with October's check-in but is September's, so September has
+    // 500.00 in (TFSA +500.00, no growth) and October none (+500.00 growth).
+    let fall = "date,account,record,amount,moved_on\n\
+                2025-09-27,TFSA,balance,12500.00,\n\
+                2025-09-27,TFSA,contribution,200.00,2025-09-15\n\
+                2025-10-31,TFSA,balance,13000.00,\n\
+                2025-10-31,TFSA,contribution,300.00,2025-09-29\n";
+    let (s, r3) = csv(&app, "/api/imports?layout=long&name=fall.csv", fall).await;
+    assert_eq!(s, StatusCode::CREATED, "{r3}");
+    let (_, h) = json_call(&app, "GET", "/api/history?months=2&to=2025-10-31", None).await;
+    let months: Vec<_> = h.as_array().unwrap().iter().map(|p| {
+        let n = |k: &str| p[k].as_i64().unwrap();
+        (p["to"].as_str().unwrap().to_owned(), n("change"), n("put_in"), n("growth"))
+    }).collect();
+    assert_eq!(months, vec![("2025-09-30".into(), 500_00, 500_00, 0), ("2025-10-31".into(), 500_00, 0, 500_00)]);
 
     // Refused, with the reason and the row.
     let refused = [
@@ -143,18 +176,18 @@ async fn import_history() {
         assert_eq!(a["net_worth"], b["net_worth"]);
     }
     let (_, all) = json_call(&app, "GET", "/api/export", None).await;
-    assert_eq!((all["format"].as_i64(), all["accounts"].as_array().unwrap().len(), all["check_ins"].as_array().unwrap().len()), (Some(9), 3, 4));
+    assert_eq!((all["format"].as_i64(), all["accounts"].as_array().unwrap().len(), all["check_ins"].as_array().unwrap().len()), (Some(9), 3, 8));
     drop(copy);
     std::fs::remove_dir_all(&dir2).unwrap();
 
     // Imports are listed and can be undone as a whole.
     let (_, imports) = json_call(&app, "GET", "/api/imports", None).await;
     assert_eq!(imports.as_array().unwrap().iter().map(|i| (i["name"].clone(), i["check_ins"].clone())).collect::<Vec<_>>(),
-               vec![(json!("april.csv"), json!(1)), (json!("history.csv"), json!(3))]);
+               vec![(json!("fall.csv"), json!(2)), (json!("july.csv"), json!(1)), (json!("may.csv"), json!(1)), (json!("april.csv"), json!(1)), (json!("history.csv"), json!(3))]);
     let (s, _) = json_call(&app, "DELETE", &format!("/api/imports/{batch}"), None).await;
     assert_eq!(s, StatusCode::NO_CONTENT);
     let (_, list) = json_call(&app, "GET", "/api/check-ins", None).await;
-    assert_eq!(list.as_array().unwrap().len(), 1, "only April is left");
+    assert_eq!(list.as_array().unwrap().len(), 5, "only April, May, July and the fall are left");
 
     drop(app);
     std::fs::remove_dir_all(&dir).unwrap();

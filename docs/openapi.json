@@ -1380,6 +1380,17 @@
             "type": "integer",
             "format": "int64"
           },
+          "put_in": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Cents",
+                "description": "Saved in the account over the period, at the user's share: the whole\nchange for cash, card and loan accounts, money moved in less money\nmoved out for the others. None when it can't be split."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "value": {
             "$ref": "#/components/schemas/Cents"
           }
@@ -1445,7 +1456,6 @@
           "growth",
           "unsplit",
           "employer",
-          "added",
           "accounts"
         ],
         "properties": {
@@ -1455,13 +1465,9 @@
               "$ref": "#/components/schemas/AccountChange"
             }
           },
-          "added": {
-            "$ref": "#/components/schemas/Cents",
-            "description": "Opening balances of accounts first recorded during the period."
-          },
           "change": {
             "$ref": "#/components/schemas/Cents",
-            "description": "Net worth change: put_in + growth + unsplit + added."
+            "description": "Net worth change: put_in + growth + unsplit. An account first recorded\nduring the period counts its opening balance as put in."
           },
           "employer": {
             "$ref": "#/components/schemas/Cents",
@@ -1873,7 +1879,6 @@
           "put_in",
           "growth",
           "unsplit",
-          "added",
           "employer",
           "accounts"
         ],
@@ -1884,9 +1889,6 @@
               "$ref": "#/components/schemas/AccountValue"
             },
             "description": "Accounts with a balance at `to`."
-          },
-          "added": {
-            "$ref": "#/components/schemas/Cents"
           },
           "change": {
             "$ref": "#/components/schemas/Cents"

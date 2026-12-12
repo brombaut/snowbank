@@ -1,36 +1,85 @@
 <script lang="ts">
-  import { data, groups } from '../data.svelte';
-  import { daysBetween, formatAmount, formatDate, formatDateLong, formatDateShort, formatDayMonth, formatHeadline, formatWhole, t } from '../i18n';
+  import { data, groups, invested } from '../data.svelte';
+  import { formatAmount, formatDate, formatHeadline, formatMonth, formatMonthYear, formatWhole, t } from '../i18n';
   import Amount from '../lib/Amount.svelte';
   import Swatch from '../lib/Swatch.svelte';
   import MonthlyChange from '../lib/MonthlyChange.svelte';
-  import NetWorthHistory from '../lib/NetWorthHistory.svelte';
+  import type { HistoryPoint } from '../api';
 
   const nw = $derived(data.nw!);
-  const change = $derived(data.change!);
   const recorded = $derived(nw.accounts.filter((l) => l.counted));
-  const hasPeriod = $derived(change.from !== change.to);
-  const lineFor = (id: number) => change.accounts.find((c) => c.account_id === id);
   const loanFor = (id: number) => data.loans.find((l) => l.account_id === id);
-  const months = $derived(data.history.filter((p) => p.recorded));
+  const points = $derived(data.history.filter((p) => p.recorded));
+  // Every month with a change: all but the first recorded month end.
+  const months = $derived(points.filter((p) => p.from >= points[0]?.to));
   const year = new Date().getFullYear();
-  const thisYear = $derived(months.filter((p) => p.to.startsWith(String(year)) && p.from >= months[0]?.to));
-  // Shares of the change only mean something when both parts point the same way.
-  const sameWay = $derived(change.change !== 0 && !change.unsplit && change.put_in * change.change >= 0 && change.growth * change.change >= 0);
-  const pct = (part: number) => Math.round((part / change.change) * 100);
-  const asOf = $derived(hasPeriod ? change.to : nw.as_of);
+  const asOf = $derived(data.checkIns.at(-1)?.date ?? nw.as_of);
+  const latest = $derived(points.at(-1));
+
+  /** A calendar year, or the last 1 or 5 years, or everything. */
+  type Range = number | '1y' | '5y' | 'all';
+  const ranges: { range: Range; label: string }[] = [
+    { range: '1y', label: t('chart.range_1y') },
+    { range: '5y', label: t('chart.range_5y') },
+    { range: 'all', label: t('chart.range_all') },
+  ];
+  let range = $state<Range>(year);
+  /** Every year with a change, newest first. */
+  const years = $derived(Array.from(new Set(months.map((p) => Number(p.to.slice(0, 4))))).sort((a, b) => b - a));
+
+  /** The sheet's columns: months for a year or less, calendar years beyond. */
+  const columns = $derived.by(() => {
+    if (typeof range === 'number') {
+      const y = range;
+      return Array.from({ length: 12 }, (_, i) => {
+        const prefix = `${y}-${String(i + 1).padStart(2, '0')}`;
+        return { label: formatMonth(`${prefix}-01`), pts: months.filter((p) => p.to.startsWith(prefix)) };
+      });
+    }
+    if (range === '1y') {
+      // The last 12 months with a change: the current month counts once it has one.
+      const done = months.at(-1)?.change === 0 ? months.slice(0, -1) : months;
+      return done.slice(-12).map((p) => ({ label: formatMonth(p.to), pts: [p] }));
+    }
+    const first = range === '5y' ? year - 4 : Number(months[0]?.to.slice(0, 4) ?? year);
+    return Array.from({ length: year - first + 1 }, (_, i) => {
+      const y = String(first + i);
+      return { label: y, pts: months.filter((p) => p.to.startsWith(y)) };
+    });
+  });
+  const unit = $derived<'month' | 'year'>(typeof range === 'number' || range === '1y' ? 'month' : 'year');
+  /** The two columns before the range, so a rolling average starts full. */
+  const lead = $derived.by(() => {
+    const first = columns[0];
+    if (!first) return [];
+    if (unit === 'month') {
+      const key = typeof range === 'number' ? `${range}-01` : (first.pts[0]?.to.slice(0, 7) ?? '');
+      return months.filter((p) => p.to.slice(0, 7) < key).slice(-2).map((p) => ({ label: p.to, pts: [p] }));
+    }
+    const y = Number(first.label);
+    return [y - 2, y - 1].map((v) => ({ label: String(v), pts: months.filter((p) => p.to.startsWith(String(v))) }));
+  });
+  const shown = $derived(columns.flatMap((c) => c.pts));
+  const sum = (f: (p: HistoryPoint) => number) => shown.reduce((a, p) => a + f(p), 0);
+  const lastActive = $derived(shown.findLast((p) => p.change !== 0) ?? shown.at(-1));
+  const period = $derived(lastActive ? `${formatMonthYear(shown[0].to)} – ${formatMonthYear(lastActive.to)}` : '');
+  const start = $derived(shown.length ? points.find((p) => p.to === shown[0].from) : undefined);
+  /** The range's last month end: balances and changes in the accounts sheet are as of it. */
+  const end = $derived(shown.at(-1) ?? latest);
+  const past = $derived(!!end && end.to !== latest?.to);
+  const valueAt = (p: HistoryPoint | undefined, id: number) => p?.accounts.find((v) => v.account_id === id)?.value;
+  /** Change in one account over the range; null when it had no balance at the start. */
+  function changeOf(id: number) {
+    const [a, b] = [valueAt(start, id), valueAt(end, id)];
+    return a == null || b == null ? null : b - a;
+  }
+
   /** "Mortgage · 4.19% fixed": semi-annual compounding is how fixed-rate mortgages compound. */
   function accountName(id: number, name: string) {
     const loan = loanFor(id);
     if (!loan) return name;
     return `${name} · ${loan.details.rate_pct}%${loan.details.compounding === 'semi_annual' ? ` ${t('loan.fixed')}` : ''}`;
   }
-  /** Principal paid on loans over the period: debt paid down counts as savings. */
-  const principal = $derived(
-    data.loans
-      .map((l) => ({ name: nw.accounts.find((x) => x.account.id === l.account_id)?.account.name ?? '', paid: lineFor(l.account_id)?.put_in ?? 0 }))
-      .filter((p) => p.paid > 0),
-  );
 </script>
 
 <header class="cfp-pagehead">
@@ -38,10 +87,21 @@
     <h1 class="cfp-display">{t('net_worth.title')}</h1>
     <dl class="cfp-meta">
       <div><dt>{t('net_worth.as_of')}</dt><dd>{formatDate(asOf)}</dd></div>
-      {#if hasPeriod}<div><dt>{t('net_worth.previous')}</dt><dd>{formatDate(change.from)}</dd></div>{/if}
       <div><dt>{t('net_worth.accounts')}</dt><dd>{recorded.length}</dd></div>
     </dl>
   </div>
+  {#if months.length}
+    <div class="ranges" role="group" aria-label={t('chart.range')}>
+      <select class="cfp-input year" class:on={typeof range === 'number'} aria-label={t('chart.range_year')}
+        value={typeof range === 'number' ? String(range) : ''} onchange={(e) => (range = Number(e.currentTarget.value))}>
+        <option value="" disabled hidden>{t('chart.range_year')}</option>
+        {#each years as y (y)}<option value={String(y)}>{y}</option>{/each}
+      </select>
+      {#each ranges as r (r.range)}
+        <button class="cfp-btn quiet" class:on={range === r.range} aria-pressed={range === r.range} type="button" onclick={() => (range = r.range)}>{r.label}</button>
+      {/each}
+    </div>
+  {/if}
 </header>
 
 <div class="cfp-strip">
@@ -55,27 +115,22 @@
       <span class="is-neg">({formatWhole(nw.liabilities.cents)})</span>
     </span>
   </div>
-  {#if hasPeriod}
+  {#if shown.length}
     <div>
-      <span class="cfp-label">{t('net_worth.since', { date: formatDayMonth(change.from) })}</span>
-      <Amount cents={change.change} change size="lg" />
-      <span class="cfp-caption">{t('net_worth.days', { n: daysBetween(change.from, change.to) })}</span>
+      <span class="cfp-label">{t('net_worth.change')}</span>
+      <Amount cents={sum((p) => p.change)} change size="lg" whole />
+      <span class="cfp-caption">{period}</span>
     </div>
     <div>
-      <span class="cfp-label">{t('net_worth.put_in')}</span>
-      <Amount cents={change.put_in} size="lg" />
-      {#if sameWay}<span class="cfp-caption">{t('net_worth.share_of_change', { pct: pct(change.put_in) })}</span>{/if}
-    </div>
-    <div>
-      <span class="cfp-label">{t('net_worth.growth')}</span>
-      <Amount cents={change.growth} size="lg" />
-      {#if sameWay}<span class="cfp-caption">{t('net_worth.share_of_change', { pct: pct(change.growth) })}</span>{/if}
+      <span class="cfp-label">{t('chart.saved_invested')}</span>
+      <Amount cents={sum(invested)} size="lg" whole />
+      <span class="cfp-caption">{period}</span>
     </div>
   {/if}
 </div>
 
-{#if thisYear.length}
-  <MonthlyChange points={thisYear} {year} />
+{#if months.length}
+  <MonthlyChange {columns} {lead} {unit} total={typeof range === 'number' ? String(range) : t('chart.total')} />
 {/if}
 
 {#if recorded.length}
@@ -89,58 +144,36 @@
         <tr class="hdr">
           <th>{t('col.account')}</th>
           <th class="r">{t('col.share')}</th>
-          <th class="r">{t('col.balance')}</th>
-          {#if hasPeriod}
-            <th class="r">{t('col.change')}</th>
-            <th class="r">{t('col.put_in')}</th>
-            <th class="r">{t('col.growth')}</th>
-          {/if}
+          <th class="r">{t('col.balance')}{#if past && end}{` · ${formatMonthYear(end.to)}`}{/if}</th>
+          {#if start}<th class="r">{t('col.change')}</th>{/if}
         </tr>
       </thead>
       <tbody>
         {#each groups as g (g.label)}
           {@const lines = recorded.filter((l) => g.kinds.includes(l.account.kind))}
           {#if lines.length}
-            <tr class="grp"><td colspan={hasPeriod ? 6 : 3}>{t(g.label)}</td></tr>
+            <tr class="grp"><td colspan="5">{t(g.label)}</td></tr>
             {#each lines as l (l.account.id)}
-              {@const c = lineFor(l.account.id)}
+              {@const id = l.account.id}
               <tr>
-                <td><Swatch colour={l.account.colour} />{accountName(l.account.id, l.account.name)}</td>
+                <td><Swatch colour={l.account.colour} />{accountName(id, l.account.name)}</td>
                 <td class="r cfp-num">{l.account.share_pct}%</td>
-                <td class="r"><Amount cents={c?.end ?? null} /></td>
-                {#if hasPeriod}
-                  <td class="r"><Amount cents={c?.start == null ? null : c.change} change /></td>
-                  <td class="r"><Amount cents={c?.start == null || !c.put_in ? null : c.put_in} /></td>
-                  <td class="r"><Amount cents={c?.start == null || !c.growth ? null : c.growth} /></td>
-                {/if}
+                <td class="r"><Amount cents={valueAt(end, id) ?? null} /></td>
+                {#if start}<td class="r"><Amount cents={changeOf(id)} change /></td>{/if}
               </tr>
             {/each}
           {/if}
         {/each}
         <tr class="total">
           <td colspan="2">{t('net_worth.title')}</td>
-          <td class="r"><Amount cents={nw.net_worth.cents} /></td>
-          {#if hasPeriod}
-            <td class="r"><Amount cents={change.change} change /></td>
-            <td class="r"><Amount cents={change.put_in} /></td>
-            <td class="r"><Amount cents={change.growth} /></td>
-          {/if}
+          <td class="r"><Amount cents={end?.net_worth ?? nw.net_worth.cents} /></td>
+          {#if start && end}<td class="r"><Amount cents={end.net_worth - start.net_worth} change /></td>{/if}
         </tr>
       </tbody>
     </table>
   </section>
-  <div class="cfp-foot cfp-caption">
-    {#if hasPeriod}<span>{t('net_worth.foot')}</span>{/if}
-    {#each principal as p (p.name)}<span>{t('net_worth.principal', { name: p.name, amount: formatAmount(p.paid) })}</span>{/each}
-    {#if change.unsplit}<span>{t('net_worth.unsplit', { amount: formatAmount(change.unsplit) })}</span>{/if}
-    {#if change.added}<span>{t('net_worth.added', { amount: formatAmount(change.added) })}</span>{/if}
-  </div>
 {:else}
   <div class="cfp-note">{t('net_worth.empty')}</div>
-{/if}
-
-{#if months.length > 2}
-  <NetWorthHistory points={months} accounts={nw.accounts.map((l) => l.account)} />
 {/if}
 
 {#if data.loans.length}
@@ -175,6 +208,9 @@
 {/if}
 
 <style>
+  .ranges { display: flex; gap: var(--space-1); }
+  .ranges .on { background: var(--band); color: var(--ink); font-weight: 600; }
+  .ranges .year { width: auto; padding-right: var(--space-6); }
   .sheet {
     overflow: hidden;
   }

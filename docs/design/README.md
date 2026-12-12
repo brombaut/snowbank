@@ -45,7 +45,7 @@ French (1.0) formats as `1 234,56 $`; keep columns wide enough for it.
 - **Shape:** square cells (`radius-0`), 2px on controls (`radius-1`), 4px on panels (`radius-2`) and nothing rounder.
 - **Depth:** one shadow, `shadow-sheet`: a sheet resting on the desk. Otherwise borders.
 - **States in the sheet:** selected row `ice-tint`; the cell being edited gets a 2px `ice` outline; a flagged row `caution-tint`; an error row `debit-tint`; a projected column `pencil-tint`.
-- **Charts:** flat fills from the palette, 1px `rule` gridlines, mono 11px axis labels, a legend in words. Recorded series are solid `ink` or `ice` (then `ice-mid`, `ice-pale` for further series); projected series are dashed `pencil` with a word label, no tinted field. No data in tooltips: figures belong in the sheet or in labels on the chart. Tooltips only explain what a button or control does.
+- **Charts:** flat fills from the palette, 1px `rule` gridlines, mono 11px axis labels, a legend in words. Recorded series are solid `ink` or `ice` (then `ice-mid`, `ice-pale` for further series); projected series are dashed `pencil` with a word label, no tinted field. Figures belong in the sheet or in labels on the chart. The one exception: hovering a column of a chart drawn over a sheet shows a box repeating that column of the sheet, with each series' swatch, so nothing in it is new. Otherwise tooltips only explain what a button or control does.
 
 ## Logo
 
@@ -71,7 +71,7 @@ Draw marks inline as SVG at 12–16px; never pair an icon with every nav item.
 
 ## Layout
 
-App shell: a 208px `ice-deep` sidebar headed by the logo lockup (lighter layers, white ground line), then plain text sections in light text (no numbers or icons; the active one on a lighter fill, no side bar), then a main column. Each screen opens with a page head: an uppercase `label` only when it adds something (a step, a source), a serif `display` title, then status labels for its facts (`.cfp-meta`: uppercase label, mono value, e.g. AS OF 30 Nov 2026), and at most one primary button on the right. No explanatory sentences under a title or in a panel head: if a heading needs a sentence to make sense, fix the heading. Nothing that duplicates the sidebar (no "New check-in" button on a screen the sidebar already reaches). No keyboard shortcuts and no shortcut hints; Enter and Tab only do what they do in any form or spreadsheet. Under it, a summary strip (cells sharing hairlines), then panels.
+App shell: a 208px `ice-deep` sidebar headed by the logo lockup (lighter layers, white ground line), then plain text sections in light text (no numbers or icons; the active one on a lighter fill, no side bar), then a main column. Each screen opens with a page head: an uppercase `label` only when it adds something (a step, a source), a serif `display` title, then status labels for its facts (`.cfp-meta`: uppercase label, mono value, e.g. AS OF 30 Nov 2026), and at most one primary button on the right. No explanatory sentences under a title or in a panel head: if a heading needs a sentence to make sense, fix the heading. Headings are plain nouns ("Monthly change", "Projection"), never phrases or questions ("Where each month's change came from", "At your current pace"). Nothing that duplicates the sidebar (no "New check-in" button on a screen the sidebar already reaches). No keyboard shortcuts and no shortcut hints; Enter and Tab only do what they do in any form or spreadsheet. Under it, a summary strip (cells sharing hairlines), then panels.
 
 ## Screens in this system (Alpha)
 

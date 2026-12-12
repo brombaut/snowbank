@@ -2,7 +2,7 @@
   import * as Plot from '@observablehq/plot';
   import { getPace, getPaceAssumptions, putPaceAssumptions, type AssetMix, type Pace } from '../api';
   import { data } from '../data.svelte';
-  import { formatDayMonth, formatHeadline, formatMonth, formatWhole, t } from '../i18n';
+  import { formatDayMonth, formatHeadline, formatWhole, t } from '../i18n';
   import { centsToInput, parseCents } from '../money';
   import Amount from '../lib/Amount.svelte';
   import Chart from '../lib/Chart.svelte';
@@ -57,14 +57,6 @@
 
   const reset = () => ([ret, fees, inflation, monthly] = ['', '', '', '']);
   const year = new Date().getFullYear();
-  /** The calendar year, Jan to Dec; months still to come are blank. */
-  const calendar = $derived(
-    Array.from({ length: 12 }, (_, i) => {
-      const prefix = `${year}-${String(i + 1).padStart(2, '0')}`;
-      return { label: formatMonth(`${prefix}-01`), month: pace?.months.find((m) => m.to.startsWith(prefix)) };
-    }),
-  );
-  const hasEmployer = $derived(calendar.some((c) => c.month?.employer));
   const lastCheckIn = $derived(data.checkIns.at(-1)?.date);
   const end = $derived(pace?.projection.at(-1));
   const endLabel = $derived(
@@ -140,27 +132,6 @@
     {/if}
   </div>
 
-  <section class="cfp-panel sheet">
-    <header><h2 class="cfp-heading">{t('pace.months')} · {year}</h2><span class="cfp-caption">{t('pace.months_caption')}</span></header>
-    <table class="cfp-sheet months">
-      <thead>
-        <tr class="hdr"><th class="label"></th>{#each calendar as c (c.label)}<th class="r">{c.label}</th>{/each}</tr>
-      </thead>
-      <tbody>
-        <tr>
-          <td>{t('pace.saved')}</td>
-          {#each calendar as c (c.label)}<td class="r">{#if c.month}<Amount cents={c.month.saved} whole />{/if}</td>{/each}
-        </tr>
-        {#if hasEmployer}
-          <tr class="employer">
-            <td>{t('pace.of_which_employer')}</td>
-            {#each calendar as c (c.label)}<td class="r">{#if c.month?.saved != null}<Amount cents={c.month.employer} whole />{/if}</td>{/each}
-          </tr>
-        {/if}
-      </tbody>
-    </table>
-  </section>
-
   <div class="split">
     <section class="cfp-panel">
       <header><h2 class="cfp-heading">{t('pace.projection')}</h2><span class="cfp-caption">{t('pace.projection_caption')}</span></header>
@@ -202,12 +173,7 @@
 {/if}
 
 <style>
-  .sheet { overflow: hidden; }
   .dash { color: var(--ink-3); }
-  .months { table-layout: fixed; }
-  .months .label { width: 16%; }
-  .employer td { color: var(--ink-2); }
-  .employer :global(.cfp-num) { color: var(--ink-2); }
   .split { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: var(--space-6); align-items: start; }
   .fields { display: flex; flex-direction: column; gap: var(--space-4); }
   .unit { border-right: 0 !important; border-left: 1px solid var(--rule); }

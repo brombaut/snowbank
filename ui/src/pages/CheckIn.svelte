@@ -351,9 +351,6 @@
         <tr><td>{t('check_in.nw_change')}</td><td class="r"><Amount cents={preview?.change.change ?? null} change /></td></tr>
         <tr><td>{t('net_worth.put_in')}</td><td class="r"><Amount cents={preview?.change.put_in ?? null} /></td></tr>
         <tr><td>{t('net_worth.growth')}</td><td class="r"><Amount cents={preview?.change.growth ?? null} /></td></tr>
-        {#if preview?.change.added}
-          <tr><td>{t('check_in.added')}</td><td class="r"><Amount cents={preview.change.added} /></td></tr>
-        {/if}
         <tr class="total">
           <td>{t('check_in.new_nw')}</td>
           <td class="r"><Amount cents={(preview?.after ?? nw).net_worth.cents} /></td>

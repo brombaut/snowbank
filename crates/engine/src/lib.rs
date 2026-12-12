@@ -547,7 +547,8 @@ pub struct AccountChange {
 pub struct ChangeReport {
     pub from: NaiveDate,
     pub to: NaiveDate,
-    /// Net worth change: put_in + growth + unsplit + added.
+    /// Net worth change: put_in + growth + unsplit. An account first recorded
+    /// during the period counts its opening balance as put in.
     pub change: Cents,
     pub put_in: Cents,
     pub growth: Cents,
@@ -555,8 +556,6 @@ pub struct ChangeReport {
     pub unsplit: Cents,
     /// Of the money put in, employer contributions.
     pub employer: Cents,
-    /// Opening balances of accounts first recorded during the period.
-    pub added: Cents,
     pub accounts: Vec<AccountChange>,
 }
 
@@ -603,8 +602,8 @@ pub fn change_report(accounts: &[Account], check_ins: &[CheckIn], from: NaiveDat
         }
     };
 
+    let started = accounts.iter().any(|a| latest(a.id, from).is_some());
     let mut lines = vec![];
-    let mut added = Cents(0);
     for a in accounts {
         let Some(end) = latest(a.id, to) else {
             lines.push(AccountChange { account_id: a.id, start: None, end: None, change: Cents(0), put_in: Some(Cents(0)), growth: Some(Cents(0)) });
@@ -618,17 +617,14 @@ pub fn change_report(accounts: &[Account], check_ins: &[CheckIn], from: NaiveDat
                 AccountChange { account_id: a.id, start: Some(value(a, start.cents)), end: Some(end_value), change, put_in, growth }
             }
             None => {
-                // First recorded during the period. Money moved in on its first
-                // check-in (say, a direct transfer from an old account) is put in;
-                // the rest of its opening balance is added, not growth.
+                // First recorded during the period: its whole opening balance is
+                // money put in, as if the account held nothing before. On the very
+                // first check-in the opening balances are the starting point instead.
                 let first = balances.iter().find(|b| b.account_id == a.id).expect("has a balance");
-                let opening = value(a, first.cents);
-                let opening_moved = if a.kind.tracks_movements() { moved(a, first.date.pred_opt(), first.date) } else { Cents(0) };
-                added = added + opening - opening_moved;
-                let change = end_value - opening + opening_moved;
-                let put_in = opening_moved + moved(a, Some(first.date), to);
-                let (put_in, growth) = split(a, change, put_in, split_known(a, first.date, to));
-                AccountChange { account_id: a.id, start: None, end: Some(end_value), change, put_in, growth }
+                let opening = if started { Cents(0) } else { value(a, first.cents) };
+                let put_in = value(a, first.cents) - opening + moved(a, Some(first.date), to);
+                let (put_in, growth) = split(a, end_value - opening, put_in, split_known(a, first.date, to));
+                AccountChange { account_id: a.id, start: None, end: Some(end_value), change: end_value - opening, put_in, growth }
             }
         };
         lines.push(line);
@@ -644,7 +640,7 @@ pub fn change_report(accounts: &[Account], check_ins: &[CheckIn], from: NaiveDat
         .filter(|m| m.employer && m.kind == MovementKind::Contribution)
         .filter_map(|m| accounts.iter().find(|a| a.id == m.account_id).map(|a| m.cents.percent(a.share_pct)))
         .sum();
-    ChangeReport { from, to, change: change + added, put_in, growth, unsplit, employer, added, accounts: lines }
+    ChangeReport { from, to, change, put_in, growth, unsplit, employer, accounts: lines }
 }
 
 /// One account's value at a point, at the user's share; liabilities negative.
@@ -652,6 +648,10 @@ pub fn change_report(accounts: &[Account], check_ins: &[CheckIn], from: NaiveDat
 pub struct AccountValue {
     pub account_id: i64,
     pub value: Cents,
+    /// Saved in the account over the period, at the user's share: the whole
+    /// change for cash, card and loan accounts, money moved in less money
+    /// moved out for the others. None when it can't be split.
+    pub put_in: Option<Cents>,
 }
 
 /// Net worth at the end of a period and where the period's change came from.
@@ -667,7 +667,6 @@ pub struct HistoryPoint {
     pub put_in: Cents,
     pub growth: Cents,
     pub unsplit: Cents,
-    pub added: Cents,
     /// Of the money put in, employer contributions.
     pub employer: Cents,
     /// Accounts with a balance at `to`.
@@ -676,28 +675,72 @@ pub struct HistoryPoint {
 
 /// History over consecutive periods: `ends[0]` is the start of the first
 /// period, and each later date ends one.
+///
+/// Each end reads the check-in closest to it, looking only between the ends
+/// on either side (so a check-in on 3 June is May's, and 31 March and 5 May
+/// cover March and April). With no check-in in that range, the end reads the
+/// last balances on or before it. The last end, usually today, reads as is.
+///
+/// Money moved counts in the period of the day it moved, not of its
+/// check-in: a contribution on 28 February is February's even when the
+/// check-in read for February was on the 26th and the contribution was
+/// recorded with March's. Market growth takes the difference.
 pub fn history(accounts: &[Account], check_ins: &[CheckIn], ends: &[NaiveDate]) -> Vec<HistoryPoint> {
     let balances = balances_of(check_ins);
+    let mut dates: Vec<NaiveDate> = check_ins.iter().map(|c| c.date).collect();
+    dates.sort();
+    let reads: Vec<NaiveDate> = (0..ends.len())
+        .map(|i| {
+            let end = ends[i];
+            let Some(&next) = ends.get(i + 1) else { return end };
+            let prev = if i > 0 { ends[i - 1] } else { end - (next - end) };
+            dates
+                .iter()
+                .filter(|d| **d > prev && **d < next)
+                // Closest first; on a tie, the earlier one.
+                .min_by_key(|d| ((**d - end).num_days().abs(), **d))
+                .copied()
+                .unwrap_or(end)
+        })
+        .collect();
+    let read = |d: NaiveDate| reads[ends.iter().position(|e| *e == d).expect("an end")];
     ends.windows(2)
         .map(|w| {
             let (from, to) = (w[0], w[1]);
-            let c = change_report(accounts, check_ins, from, to);
-            let nw = net_worth(accounts, &balances, to);
+            let mut c = change_report(accounts, check_ins, read(from), read(to));
+            let nw = net_worth(accounts, &balances, read(to));
+            // Money moved, at the account's share, that `keep` accepts.
+            let moved = |keep: &dyn Fn(&CheckIn, &Movement) -> bool| {
+                check_ins.iter().flat_map(|ci| ci.movements.iter().filter(move |m| keep(ci, m))).filter_map(|m| {
+                    let a = accounts.iter().find(|a| a.id == m.account_id)?;
+                    Some((a.id, m.kind.signed(m.cents).percent(a.share_pct), m.employer && m.kind == MovementKind::Contribution, m.cents.percent(a.share_pct)))
+                }).collect::<Vec<_>>()
+            };
+            let by_day = moved(&|ci, m| m.on(ci.date) > from && m.on(ci.date) <= to);
+            let by_check_in = moved(&|ci, _| ci.date > read(from) && ci.date <= read(to));
+            let sum = |v: &[(i64, Cents, bool, Cents)], id: i64| v.iter().filter(|x| x.0 == id).map(|x| x.1).sum::<Cents>();
+            let mut shift = Cents(0);
+            for l in &mut c.accounts {
+                let tracks = accounts.iter().any(|a| a.id == l.account_id && a.kind.tracks_movements());
+                if let (true, Some(put_in), Some(growth)) = (tracks, l.put_in, l.growth) {
+                    let d = sum(&by_day, l.account_id) - sum(&by_check_in, l.account_id);
+                    (l.put_in, l.growth, shift) = (Some(put_in + d), Some(growth - d), shift + d);
+                }
+            }
             HistoryPoint {
                 from,
                 to,
-                recorded: balances.iter().any(|b| b.date <= to),
+                recorded: balances.iter().any(|b| b.date <= read(to)),
                 net_worth: nw.net_worth.cents,
                 change: c.change,
-                put_in: c.put_in,
-                growth: c.growth,
+                put_in: c.put_in + shift,
+                growth: c.growth - shift,
                 unsplit: c.unsplit,
-                added: c.added,
-                employer: c.employer,
+                employer: by_day.iter().filter(|x| x.2).map(|x| x.3).sum(),
                 accounts: c
                     .accounts
                     .iter()
-                    .filter_map(|l| l.end.map(|value| AccountValue { account_id: l.account_id, value }))
+                    .filter_map(|l| l.end.map(|value| AccountValue { account_id: l.account_id, value, put_in: l.put_in }))
                     .collect(),
             }
         })
