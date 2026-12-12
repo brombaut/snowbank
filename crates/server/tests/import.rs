@@ -176,7 +176,7 @@ async fn import_history() {
         assert_eq!(a["net_worth"], b["net_worth"]);
     }
     let (_, all) = json_call(&app, "GET", "/api/export", None).await;
-    assert_eq!((all["format"].as_i64(), all["accounts"].as_array().unwrap().len(), all["check_ins"].as_array().unwrap().len()), (Some(9), 3, 8));
+    assert_eq!((all["format"].as_i64(), all["accounts"].as_array().unwrap().len(), all["check_ins"].as_array().unwrap().len()), (Some(10), 3, 8));
     drop(copy);
     std::fs::remove_dir_all(&dir2).unwrap();
 

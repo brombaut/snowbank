@@ -31,6 +31,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0007_account_colour.sql"),
     include_str!("../migrations/0008_pace_assumptions.sql"),
     include_str!("../migrations/0009_open_check_in.sql"),
+    include_str!("../migrations/0010_colour_grid.sql"),
 ];
 
 pub struct Store {

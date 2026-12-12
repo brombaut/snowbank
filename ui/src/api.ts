@@ -31,12 +31,13 @@ const kindOrder: Record<AccountKind, true> = {
 };
 export const kinds = Object.keys(kindOrder) as AccountKind[];
 
-// Same order as the server's: a new account takes the first one not in use.
-const colourOrder: Record<AccountColour, true> = {
-  teal: true, amber: true, violet: true, green: true, rose: true, blue: true, ochre: true, jade: true, rust: true, plum: true,
-};
-export const colours = Object.keys(colourOrder) as AccountColour[];
-export const nextColour = (used: AccountColour[]) => colours.find((c) => !used.includes(c)) ?? colours[used.length % colours.length];
+/** Account colour families, one picker row each, shaded 1 (light) to 4 (dark). */
+export const colourFamilies = ['red', 'orange', 'yellow', 'green', 'teal', 'blue', 'indigo', 'purple', 'pink', 'brown'] as const;
+export const colourRows = colourFamilies.map((f) => [1, 2, 3, 4].map((n) => `${f}-${n}` as AccountColour));
+// Same order as the server's: the third shade of each family, then the second, fourth and first.
+const nextFamilies = ['blue', 'green', 'orange', 'purple', 'teal', 'red', 'yellow', 'pink', 'indigo', 'brown'];
+const nextOrder = [3, 2, 4, 1].flatMap((n) => nextFamilies.map((f) => `${f}-${n}` as AccountColour));
+export const nextColour = (used: AccountColour[]) => nextOrder.find((c) => !used.includes(c)) ?? nextOrder[used.length % nextOrder.length];
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(path, {

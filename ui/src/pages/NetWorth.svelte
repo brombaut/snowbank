@@ -4,6 +4,7 @@
   import Amount from '../lib/Amount.svelte';
   import Swatch from '../lib/Swatch.svelte';
   import MonthlyChange from '../lib/MonthlyChange.svelte';
+  import AccountHistory from '../lib/AccountHistory.svelte';
   import type { HistoryPoint } from '../api';
 
   const nw = $derived(data.nw!);
@@ -17,9 +18,10 @@
   const latest = $derived(points.at(-1));
 
   /** A calendar year, or the last 1 or 5 years, or everything. */
-  type Range = number | '1y' | '5y' | 'all';
+  type Range = number | '1y' | '3y' | '5y' | 'all';
   const ranges: { range: Range; label: string }[] = [
     { range: '1y', label: t('chart.range_1y') },
+    { range: '3y', label: t('chart.range_3y') },
     { range: '5y', label: t('chart.range_5y') },
     { range: 'all', label: t('chart.range_all') },
   ];
@@ -41,7 +43,7 @@
       const done = months.at(-1)?.change === 0 ? months.slice(0, -1) : months;
       return done.slice(-12).map((p) => ({ label: formatMonth(p.to), pts: [p] }));
     }
-    const first = range === '5y' ? year - 4 : Number(months[0]?.to.slice(0, 4) ?? year);
+    const first = range === '5y' ? year - 4 : range === '3y' ? year - 2 : Number(months[0]?.to.slice(0, 4) ?? year);
     return Array.from({ length: year - first + 1 }, (_, i) => {
       const y = String(first + i);
       return { label: y, pts: months.filter((p) => p.to.startsWith(y)) };
@@ -67,6 +69,10 @@
   /** The range's last month end: balances and changes in the accounts sheet are as of it. */
   const end = $derived(shown.at(-1) ?? latest);
   const past = $derived(!!end && end.to !== latest?.to);
+  /** Month ends from the range's start through its last month with a change. */
+  const trail = $derived(start && lastActive ? [start, ...shown.filter((p) => p.to <= lastActive.to)] : []);
+  /** Accounts in the sheet's order, so the chart stacks them the same way. */
+  const ordered = $derived(groups.flatMap((g) => recorded.filter((l) => g.kinds.includes(l.account.kind)).map((l) => l.account)));
   const valueAt = (p: HistoryPoint | undefined, id: number) => p?.accounts.find((v) => v.account_id === id)?.value;
   /** Change in one account over the range; null when it had no balance at the start. */
   function changeOf(id: number) {
@@ -91,16 +97,15 @@
     </dl>
   </div>
   {#if months.length}
-    <div class="ranges" role="group" aria-label={t('chart.range')}>
-      <select class="cfp-input year" class:on={typeof range === 'number'} aria-label={t('chart.range_year')}
-        value={typeof range === 'number' ? String(range) : ''} onchange={(e) => (range = Number(e.currentTarget.value))}>
-        <option value="" disabled hidden>{t('chart.range_year')}</option>
+    <select class="cfp-input range" aria-label={t('chart.range')} value={String(range)}
+      onchange={(e) => { const v = e.currentTarget.value; range = /^\d+$/.test(v) ? Number(v) : (v as Range); }}>
+      <optgroup label={t('chart.range_year')}>
         {#each years as y (y)}<option value={String(y)}>{y}</option>{/each}
-      </select>
-      {#each ranges as r (r.range)}
-        <button class="cfp-btn quiet" class:on={range === r.range} aria-pressed={range === r.range} type="button" onclick={() => (range = r.range)}>{r.label}</button>
-      {/each}
-    </div>
+      </optgroup>
+      <optgroup label={t('chart.range_last')}>
+        {#each ranges as r (r.range)}<option value={String(r.range)}>{r.label}</option>{/each}
+      </optgroup>
+    </select>
   {/if}
 </header>
 
@@ -139,6 +144,7 @@
       <h2 class="cfp-heading">{t('net_worth.accounts')}</h2>
       <span class="cfp-caption">{t('net_worth.accounts_caption')}</span>
     </header>
+    {#if trail.length > 1}<AccountHistory points={trail} accounts={ordered} />{/if}
     <table class="cfp-sheet">
       <thead>
         <tr class="hdr">
@@ -208,9 +214,7 @@
 {/if}
 
 <style>
-  .ranges { display: flex; gap: var(--space-1); }
-  .ranges .on { background: var(--band); color: var(--ink); font-weight: 600; }
-  .ranges .year { width: auto; padding-right: var(--space-6); }
+  .range { width: auto; padding-right: var(--space-6); }
   .sheet {
     overflow: hidden;
   }

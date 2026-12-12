@@ -1,7 +1,7 @@
 <!-- Where net worth's change came from, one column per month (or per year
      over long ranges; docs/design/screens/NetWorth): stacked bars of
-     investment contributions (ice), chequing, savings and cards (ice-mid),
-     debt paid (ice-pale), market growth (amber), not split (band), with a ringed dot at the net change, a dashed
+     investment contributions (navy), chequing, savings and cards (light
+     blue), debt paid (mid blue), market growth (green), not split (band), with a ringed dot at the net change, a dashed
      line at the average change over the range and a rose line for the
      rolling 3-month (or 3-year) average, over a
      sheet of the same figures with the total in the last column. Hovering a
@@ -38,12 +38,12 @@
   /** Sheet rows, in order; `fill` marks a stacked part of the bar and is its colour token. */
   type Row = { key: Key; f: (p: HistoryPoint) => number; fill?: string; cls?: string; show: boolean };
   const rows = $derived(([
-    { key: 'chart.saved_invested', f: invested, fill: 'ice', cls: 'lead', show: true },
+    { key: 'chart.saved_invested', f: invested, fill: 'chart-invested', cls: 'lead', show: true },
     { key: 'pace.of_which_employer', f: (p: HistoryPoint) => p.employer, cls: 'part', show: has((p) => p.employer) },
-    { key: 'chart.saved_cash', f: cash, fill: 'ice-mid', show: true },
-    { key: 'chart.saved_debt', f: debt, fill: 'ice-pale', show: has(debt) },
+    { key: 'chart.saved_cash', f: cash, fill: 'chart-cash', show: true },
+    { key: 'chart.saved_debt', f: debt, fill: 'chart-debt', show: has(debt) },
     { key: 'chart.put_in', f: (p: HistoryPoint) => p.put_in, cls: 'sub', show: true },
-    { key: 'chart.growth', f: growth, fill: 'account-amber', show: true },
+    { key: 'chart.growth', f: growth, fill: 'chart-growth', show: true },
     { key: 'chart.unsplit', f: unsplit, fill: 'band', show: has(unsplit) },
   ] as Row[]).filter((r) => r.show));
   const parts = $derived(rows.filter((r) => r.fill && has(r.f)));
@@ -73,7 +73,7 @@
     const bars = cols.flatMap((c) => parts.map((s) => ({ col: c.label, key: s.key, v: sumOf(c.pts, s.f) })).filter((r) => r.v !== 0));
     const nets = cols.map((c) => ({ col: c.label, v: sumOf(c.pts, change) }));
     const fill = Object.fromEntries(parts.map((s) => [s.key, token(s.fill!)]));
-    const [ink, ink2, ink3, sheet, rose] = ['ink', 'ink-2', 'ink-3', 'sheet', 'account-rose'].map(token);
+    const [ink, ink2, ink3, sheet, rose] = ['ink', 'ink-2', 'ink-3', 'sheet', 'chart-rolling'].map(token);
     const rolls = columns.map((c, i) => ({ col: c.label, v: rolling[i] })).filter((r) => r.v != null);
     return {
       ...base(),
@@ -82,12 +82,14 @@
       marginTop: 12,
       marginBottom: 12,
       x: { domain: columns.map((c) => c.label), label: null, axis: null, padding: 0.3 },
-      y: { ...grid(4), label: null, tickFormat: formatAxis, nice: true },
+      y: { ...grid(4), label: null, tickFormat: (v: number) => (v === 0 ? '' : formatAxis(v)), nice: true },
       marks: [
         Plot.barY(bars, Plot.stackY({ order: parts.map((s) => s.key) }, {
           x: 'col', y: 'v', z: 'key', fill: (d) => fill[d.key], stroke: (d) => (d.key === 'chart.unsplit' ? ink3 : sheet), strokeWidth: 1,
         })),
-        Plot.ruleY([0], { stroke: ink }),
+        Plot.ruleY([0], { stroke: ink, strokeWidth: 2 }),
+        // Zero stands out: a 2px ink baseline and its label in ink, not the muted axis grey.
+        Plot.text([0], { y: (d) => d, frameAnchor: 'left', dx: -9, textAnchor: 'end', text: () => '0', fill: ink, fontWeight: 700, fontFamily: token('font-mono'), fontSize: 11 }),
         average != null ? Plot.ruleY([average], { stroke: ink2, strokeWidth: 1.5, strokeDasharray: '6 4' }) : null,
         average != null ? Plot.text([average], { y: (d) => d, frameAnchor: 'right', dx: 8, textAnchor: 'start', text: () => t(averageKey), fill: ink2, fontFamily: token('font-sans'), fontSize: 12 }) : null,
         Plot.lineY(rolls, { x: 'col', y: 'v', stroke: rose, strokeWidth: 2, curve: 'monotone-x' }),
@@ -177,7 +179,7 @@
   .legend .dot, .legend .avg, .legend .roll { margin-right: 0; }
   .avg, .roll { display: inline-block; flex: none; width: 16px; height: 0; margin-right: var(--space-2); vertical-align: 4px; }
   .avg { border-top: 2px dashed var(--ink-2); }
-  .roll { border-top: 2px solid var(--account-rose); }
+  .roll { border-top: 2px solid var(--chart-rolling); }
   .tip tr.avgrow td { border-top: 1px solid var(--rule); }
   .plot { position: relative; padding-top: var(--space-3); }
   .band { position: absolute; top: 0; bottom: 0; background: var(--ice-tint); pointer-events: none; }

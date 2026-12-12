@@ -268,12 +268,12 @@ async fn movements_shares_and_flags() {
     // Accounts take unused colours in turn; one can be changed.
     let (_, list) = call(&app, "GET", "/api/accounts", None).await;
     let colours: Vec<_> = list.as_array().unwrap().iter().map(|a| a["colour"].as_str().unwrap()).collect();
-    assert_eq!(colours, ["teal", "amber", "violet", "green", "rose"]);
-    let (s, a) = call(&app, "PATCH", &format!("/api/accounts/{joint}"), Some(json!({"share_pct": 100, "colour": "plum"}))).await;
+    assert_eq!(colours, ["blue-3", "green-3", "orange-3", "purple-3", "teal-3"]);
+    let (s, a) = call(&app, "PATCH", &format!("/api/accounts/{joint}"), Some(json!({"share_pct": 100, "colour": "pink-1"}))).await;
     assert_eq!(s, StatusCode::OK);
     assert_eq!(a["name"], "Joint");
     assert_eq!(a["share_pct"], 100);
-    assert_eq!(a["colour"], "plum");
+    assert_eq!(a["colour"], "pink-1");
     let (s, _) = call(&app, "PATCH", &format!("/api/accounts/{joint}"), Some(json!({"colour": "neon"}))).await;
     assert!(s.is_client_error());
     let (_, nw) = call(&app, "GET", "/api/net-worth?as_of=2026-03-31", None).await;
@@ -320,7 +320,7 @@ async fn upgrades_a_format_1_data_file() {
 
     let app = server::app(open(&dir).unwrap());
     let (_, accounts) = call(&app, "GET", "/api/accounts", None).await;
-    assert_eq!(accounts, json!([{"id": 1, "name": "RRSP", "kind": "rrsp", "share_pct": 100, "colour": "teal"}]));
+    assert_eq!(accounts, json!([{"id": 1, "name": "RRSP", "kind": "rrsp", "share_pct": 100, "colour": "teal-3"}]));
     let (_, nw) = call(&app, "GET", "/api/net-worth?as_of=2026-01-31", None).await;
     assert_eq!(cents(&nw, "net_worth"), 50_000_00);
     // Backed up before migrating.

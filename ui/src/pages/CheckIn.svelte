@@ -309,7 +309,7 @@
             {:else if m.amount.trim()}
               <tr>
                 <td class="cfp-num">{formatDate(m.date)}</td>
-                <td><Swatch colour={a?.colour ?? 'teal'} />{a?.name}</td>
+                <td><Swatch colour={a?.colour ?? 'blue-3'} />{a?.name}</td>
                 <td>{t(`move.${m.kind}`)}</td>
                 <td>{m.other === 'inst' ? t('move.institution') : m.other ? nameOf(Number(m.other)) : '—'}</td>
                 <td class="r"><Amount cents={parseCents(m.amount)} /></td>

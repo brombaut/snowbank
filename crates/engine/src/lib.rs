@@ -139,64 +139,87 @@ pub struct Account {
     pub colour: AccountColour,
 }
 
-/// The colour that marks an account. The values are design tokens
-/// (`account-<name>` in docs/design/tokens.json).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum AccountColour {
-    Teal,
-    Amber,
-    Violet,
-    Green,
-    Rose,
-    Blue,
-    Ochre,
-    Jade,
-    Rust,
-    Plum,
+macro_rules! account_colours {
+    ($($v:ident = $s:literal),* $(,)?) => {
+        /// The colour that marks an account: a family and a shade from 1
+        /// (light) to 4 (dark). The values are design tokens
+        /// (`account-<name>` in docs/design/tokens.json).
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+        pub enum AccountColour { $(#[serde(rename = $s)] #[schema(rename = $s)] $v),* }
+
+        impl AccountColour {
+            /// The picker's order: one row per family, light to dark.
+            pub const ALL: &'static [AccountColour] = &[$(AccountColour::$v),*];
+
+            /// Stable name, used in the API and the database.
+            pub fn as_str(self) -> &'static str {
+                match self { $(AccountColour::$v => $s),* }
+            }
+        }
+    };
 }
 
+account_colours! {
+    Red1 = "red-1",
+    Red2 = "red-2",
+    Red3 = "red-3",
+    Red4 = "red-4",
+    Orange1 = "orange-1",
+    Orange2 = "orange-2",
+    Orange3 = "orange-3",
+    Orange4 = "orange-4",
+    Yellow1 = "yellow-1",
+    Yellow2 = "yellow-2",
+    Yellow3 = "yellow-3",
+    Yellow4 = "yellow-4",
+    Green1 = "green-1",
+    Green2 = "green-2",
+    Green3 = "green-3",
+    Green4 = "green-4",
+    Teal1 = "teal-1",
+    Teal2 = "teal-2",
+    Teal3 = "teal-3",
+    Teal4 = "teal-4",
+    Blue1 = "blue-1",
+    Blue2 = "blue-2",
+    Blue3 = "blue-3",
+    Blue4 = "blue-4",
+    Indigo1 = "indigo-1",
+    Indigo2 = "indigo-2",
+    Indigo3 = "indigo-3",
+    Indigo4 = "indigo-4",
+    Purple1 = "purple-1",
+    Purple2 = "purple-2",
+    Purple3 = "purple-3",
+    Purple4 = "purple-4",
+    Pink1 = "pink-1",
+    Pink2 = "pink-2",
+    Pink3 = "pink-3",
+    Pink4 = "pink-4",
+    Brown1 = "brown-1",
+    Brown2 = "brown-2",
+    Brown3 = "brown-3",
+    Brown4 = "brown-4",
+}
+
+/// New accounts take the third shade of each family in this order, then
+/// the second, fourth and first, so neighbours differ in hue.
+const NEXT_FAMILIES: [&str; 10] = ["blue", "green", "orange", "purple", "teal", "red", "yellow", "pink", "indigo", "brown"];
+
 impl AccountColour {
-    pub const ALL: [AccountColour; 10] = [
-        AccountColour::Teal,
-        AccountColour::Amber,
-        AccountColour::Violet,
-        AccountColour::Green,
-        AccountColour::Rose,
-        AccountColour::Blue,
-        AccountColour::Ochre,
-        AccountColour::Jade,
-        AccountColour::Rust,
-        AccountColour::Plum,
-    ];
-
-    /// Stable name, used in the API and the database.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            AccountColour::Teal => "teal",
-            AccountColour::Amber => "amber",
-            AccountColour::Violet => "violet",
-            AccountColour::Green => "green",
-            AccountColour::Rose => "rose",
-            AccountColour::Blue => "blue",
-            AccountColour::Ochre => "ochre",
-            AccountColour::Jade => "jade",
-            AccountColour::Rust => "rust",
-            AccountColour::Plum => "plum",
-        }
-    }
-
     pub fn parse(s: &str) -> Option<AccountColour> {
-        AccountColour::ALL.into_iter().find(|c| c.as_str() == s)
+        AccountColour::ALL.iter().copied().find(|c| c.as_str() == s)
     }
 
     /// The colour for a new account: the first one no account uses yet, or
     /// the next in turn once all are taken.
     pub fn next(accounts: &[Account]) -> AccountColour {
-        AccountColour::ALL
-            .into_iter()
-            .find(|c| accounts.iter().all(|a| a.colour != *c))
-            .unwrap_or(AccountColour::ALL[accounts.len() % AccountColour::ALL.len()])
+        let order: Vec<AccountColour> = [3, 2, 4, 1]
+            .iter()
+            .flat_map(|n| NEXT_FAMILIES.iter().map(move |f| format!("{f}-{n}")))
+            .filter_map(|s| AccountColour::parse(&s))
+            .collect();
+        order.iter().copied().find(|c| accounts.iter().all(|a| a.colour != *c)).unwrap_or(order[accounts.len() % order.len()])
     }
 }
 
