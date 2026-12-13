@@ -1,7 +1,7 @@
 <!-- Where net worth's change came from, one column per month (or per year
      over long ranges; docs/design/screens/NetWorth): stacked bars of
-     investment contributions (navy), chequing, savings and cards (light
-     blue), debt paid (mid blue), market growth (green), not split (band), with a ringed dot at the net change, a dashed
+     investment contributions (navy), chequing and savings (light
+     blue), debt paid on loans and cards (mid blue), market growth (green), not split (band), with a ringed dot at the net change, a dashed
      line at the average change over the range and a rose line for the
      rolling 3-month (or 3-year) average, over a
      sheet of the same figures with the total in the last column. Hovering a
@@ -11,7 +11,7 @@
 <script lang="ts">
   import * as Plot from '@observablehq/plot';
   import type { HistoryPoint } from '../api';
-  import { invested, savedIn, tracksMovements } from '../data.svelte';
+  import { invested, liability, savedIn } from '../data.svelte';
   import { formatAxis, t, type Key } from '../i18n';
   import Amount from './Amount.svelte';
   import Chart from './Chart.svelte';
@@ -24,8 +24,8 @@
   const TOTAL = 110; // px, the sheet's total column
   const HEIGHT = 240;
 
-  const cash = savedIn((k) => !tracksMovements(k) && k !== 'loan');
-  const debt = savedIn((k) => k === 'loan');
+  const cash = savedIn((k) => k === 'cash');
+  const debt = savedIn(liability);
   const growth = (p: HistoryPoint) => p.growth;
   const unsplit = (p: HistoryPoint) => p.unsplit;
   const change = (p: HistoryPoint) => p.change;

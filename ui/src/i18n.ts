@@ -142,7 +142,7 @@ const en = {
   'chart.monthly': 'Monthly change',
   'chart.change': 'Change',
   'chart.put_in': 'Saved',
-  'chart.saved_cash': 'Chequing, savings & cards',
+  'chart.saved_cash': 'Chequing & savings',
   'chart.saved_invested': 'Investment contributions',
   'chart.saved_debt': 'Debt paid',
   'chart.growth': 'Market growth',
