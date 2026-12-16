@@ -269,11 +269,10 @@ trust the contribution room figures.
 
 **Optional, offered next** (tracked on a visible setup checklist)
 3. Profile: province (Québec at launch), birth year.
-4. Contribution room starting point for each pool (TFSA, RRSP, FHSA),
-   copied from CRA My Account or the latest Notice of Assessment (NOA),
-   with its as-of date (CRA's TFSA figure is as of January 1), plus any
-   contributions and withdrawals made since. For the RRSP, both NOA
-   figures: the deduction limit and unused contributions.
+4. One contribution room starting number per pool, for the year the
+   history starts: TFSA room on 1 January, RRSP room for the year, and
+   the year the first FHSA was opened; plus any contributions and
+   withdrawals made since that aren't in the history.
 5. Loan details: interest rate, payment amount and frequency, and
    compounding (defaults: semi-annual for fixed-rate mortgages, monthly
    otherwise).
@@ -342,11 +341,13 @@ trust the contribution room figures.
 - Room is **projected** forward from the starting point, annual limits,
   and recorded contributions and withdrawals, following each pool's rules
   (see Core concepts); direct transfers use none.
-- RRSP room depends on prior-year earned income and pension adjustments
-  the app can't see, so each year the user is prompted to **confirm room
-  against their new NOA**, entering both the deduction limit and unused
-  contributions (available room = limit − unused); the app shows the
-  difference from its projection.
+- RRSP room grows each year by 18% of the previous year's earned income,
+  up to the annual limit; the user enters earned income once a year. An
+  RRSP year runs from day 61 of the year to day 60 of the next, since
+  the first 60 days can count for the year before. Pension adjustments
+  come with DPSP and DC pension accounts.
+- A contributions sheet per pool: by month for a room year, or by year
+  over all history.
 - Over-contribution warnings, using each pool's allowance: a cumulative
   $2,000 for the RRSP, none for the TFSA and FHSA.
 
@@ -365,12 +366,13 @@ trust the contribution room figures.
 - As a user, I see my savings pace and where it leads, in today's
   dollars, from balance check-ins alone.
 - As a user, before contributing I see how much TFSA/RRSP/FHSA room I
-  have left this year across all my accounts, and whether it's confirmed
-  or projected.
+  have left this year across all my accounts, and what I'll have next
+  year.
 - As a user moving my TFSA to another institution, I record a direct
   transfer and my room doesn't change; if I withdraw and re-deposit
   instead, the app flags it.
-- As a user, after my NOA arrives I confirm my room in under a minute.
+- As a user, I enter my earned income once a year and next year's RRSP
+  room follows, without looking anything up from CRA.
 - As a user with a joint account, my net worth counts my share of it.
 - As a user switching from my own spreadsheet, I import years of net
   worth history laid out one column per account.
@@ -386,8 +388,8 @@ trust the contribution room figures.
   hand-checked calculation, including: a TFSA withdrawal; a direct
   transfer between two TFSAs (no room used); a withdraw-and-redeposit
   between TFSAs (flagged); an RRSP and a group RRSP sharing one room; an
-  RRSP contribution in the first 60 days of the year; an NOA confirmation
-  with unused contributions; and a joint account at 50%.
+  RRSP contribution in the first 60 days of the year; next year's RRSP
+  room from earned income; and a joint account at 50%.
 - **Usage gate**: real net worth data is in the app and real check-ins
   are being done in it. Feedback from that use is fixed as it comes;
   there is no fixed waiting period.
@@ -472,10 +474,9 @@ expense tracking.
 - Amount invested per month, by account.
 
 **Contribution room estimate**
-- Gross employment income lets the app estimate next year's RRSP room
-  (18% of earned income, up to the annual limit, less the pension
-  adjustment) before the NOA arrives; shown as projected room until
-  confirmed against the NOA. The pension adjustment is estimated from
+- Paycheques fill in earned income for next year's RRSP room (18%, up
+  to the annual limit, less the pension adjustment), so it no longer
+  needs entering by hand. The pension adjustment is estimated from
   paycheque contributions for DPSP and DC plans, and entered from the T4
   or pension statement for a DB plan.
 
