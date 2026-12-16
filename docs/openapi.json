@@ -1055,7 +1055,7 @@
       },
       "post": {
         "tags": [],
-        "summary": "Adds a starting point copied from CRA (My Account or a Notice of\nAssessment); the latest per pool is the one used. Confirming room against\na new NOA is adding one.",
+        "summary": "Adds a starting point: a pool's room on 1 January of a year. The latest\nper pool is the one used; later years are worked out from it.",
         "operationId": "add_room_start",
         "requestBody": {
           "content": {
@@ -1620,6 +1620,32 @@
           "monthly"
         ]
       },
+      "ContributionMonth": {
+        "type": "object",
+        "required": [
+          "pool",
+          "month",
+          "year",
+          "cents"
+        ],
+        "properties": {
+          "cents": {
+            "$ref": "#/components/schemas/Cents"
+          },
+          "month": {
+            "type": "string",
+            "description": "YYYY-MM."
+          },
+          "pool": {
+            "$ref": "#/components/schemas/Pool"
+          },
+          "year": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The room year it counts for."
+          }
+        }
+      },
       "DataFolder": {
         "type": "object",
         "required": [
@@ -1701,6 +1727,22 @@
           "other_institution": {
             "type": "boolean",
             "description": "Moved by direct transfer from or to a registered account at an\ninstitution that isn't in Snowbank."
+          }
+        }
+      },
+      "EarnedIncome": {
+        "type": "object",
+        "required": [
+          "year",
+          "cents"
+        ],
+        "properties": {
+          "cents": {
+            "$ref": "#/components/schemas/Cents"
+          },
+          "year": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       },
@@ -2517,6 +2559,13 @@
             ],
             "format": "int32"
           },
+          "earned_income": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EarnedIncome"
+            },
+            "description": "Earned income by calendar year: 18% of it, up to the year's limit,\nis new RRSP room the next January."
+          },
           "first_fhsa_year": {
             "type": [
               "integer",
@@ -2588,12 +2637,20 @@
         "type": "object",
         "required": [
           "as_of",
-          "limits_source"
+          "limits_source",
+          "contributions"
         ],
         "properties": {
           "as_of": {
             "type": "string",
             "format": "date"
+          },
+          "contributions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ContributionMonth"
+            },
+            "description": "Contributions by pool and month, with the room year each counts for\n(the RRSP's first 60 days count for the year before)."
           },
           "fhsa": {
             "oneOf": [
@@ -2631,22 +2688,13 @@
           }
         }
       },
-      "RoomSource": {
-        "type": "string",
-        "enum": [
-          "my_account",
-          "noa",
-          "manual"
-        ]
-      },
       "RoomStart": {
         "type": "object",
-        "description": "A starting point for a pool, copied from CRA.",
+        "description": "A starting point for a pool.",
         "required": [
           "pool",
           "year",
-          "room",
-          "source"
+          "room"
         ],
         "properties": {
           "entered_on": {
@@ -2671,9 +2719,6 @@
           "room": {
             "$ref": "#/components/schemas/Cents"
           },
-          "source": {
-            "$ref": "#/components/schemas/RoomSource"
-          },
           "unrecorded_contributions": {
             "$ref": "#/components/schemas/Cents",
             "description": "Contributions made since the starting point that aren't recorded in Snowbank."
@@ -2684,12 +2729,12 @@
           },
           "unused": {
             "$ref": "#/components/schemas/Cents",
-            "description": "RRSP only: unused contributions on the same NOA."
+            "description": "RRSP only: unused contributions, taken off `room`."
           },
           "year": {
             "type": "integer",
             "format": "int32",
-            "description": "TFSA: room on 1 January of this year. RRSP: deduction limit for this\nyear (from the previous year's NOA). FHSA: participation room for this year."
+            "description": "TFSA: room on 1 January of this year. RRSP: room for this year, used by\ncontributions after its first 60 days. FHSA: participation room for this year."
           }
         }
       },
@@ -2865,7 +2910,7 @@
             "items": {
               "$ref": "#/components/schemas/YearRow"
             },
-            "description": "Year by year from the start (TFSA and FHSA)."
+            "description": "Year by year from the start."
           }
         }
       },
@@ -2921,7 +2966,7 @@
         "properties": {
           "carried_in": {
             "$ref": "#/components/schemas/Cents",
-            "description": "TFSA: room carried in from the year before (room - limit - restored)."
+            "description": "Room carried in from the year before (TFSA: room - limit - restored)."
           },
           "contributions": {
             "$ref": "#/components/schemas/Cents"
@@ -2931,7 +2976,8 @@
             "description": "Room left at the end of the year (or today, for the current year)."
           },
           "limit": {
-            "$ref": "#/components/schemas/Limit"
+            "$ref": "#/components/schemas/Limit",
+            "description": "TFSA and FHSA: the year's limit. RRSP: room added from the year before's earned income."
           },
           "restored": {
             "$ref": "#/components/schemas/Cents",
@@ -2939,7 +2985,7 @@
           },
           "room": {
             "$ref": "#/components/schemas/Cents",
-            "description": "TFSA: room on 1 January. FHSA: participation room for the year."
+            "description": "TFSA: room on 1 January. RRSP: room for the year. FHSA: participation room for the year."
           },
           "withdrawals": {
             "$ref": "#/components/schemas/Cents"

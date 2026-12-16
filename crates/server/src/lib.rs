@@ -792,8 +792,8 @@ struct RoomEffect {
 /// $2,000 allowance for the RRSP).
 fn room_effects(store: &storage::Store, accounts: &[Account], before: &[CheckIn], after: &[CheckIn], date: NaiveDate) -> ApiResult<(Vec<Flag>, Vec<RoomEffect>)> {
     let (starts, profile) = (store.room_starts()?, store.profile()?);
-    let b = engine::room::room(accounts, before, &starts, profile.first_fhsa_year, date);
-    let a = engine::room::room(accounts, after, &starts, profile.first_fhsa_year, date);
+    let b = engine::room::room(accounts, before, &starts, &profile, date);
+    let a = engine::room::room(accounts, after, &starts, &profile, date);
     let pairs = [(Pool::Tfsa, &b.tfsa, &a.tfsa), (Pool::Rrsp, &b.rrsp, &a.rrsp), (Pool::Fhsa, &b.fhsa, &a.fhsa)];
     let mut flags = vec![];
     let mut effects = vec![];
@@ -979,6 +979,11 @@ async fn put_profile(State(s): State<AppState>, body: Result<Json<Profile>, Json
     if p.first_fhsa_year.is_some_and(|y| !(2023..=this_year).contains(&y)) {
         return Err(bad(format!("FHSAs exist from 2023; the first FHSA year must be between 2023 and {this_year}.")));
     }
+    p.earned_income.sort_by_key(|e| e.year);
+    p.earned_income.dedup_by_key(|e| e.year);
+    if p.earned_income.iter().any(|e| e.cents.0 < 0 || !(1991..=this_year).contains(&e.year)) {
+        return Err(bad(format!("Earned income must be zero or more, for a year between 1991 and {this_year}.")));
+    }
     s.lock().unwrap().set_profile(&p)?;
     Ok(Json(p))
 }
@@ -989,7 +994,7 @@ async fn room(State(s): State<AppState>, Query(q): Query<AsOf>) -> ApiResult<Jso
     let as_of = q.as_of.unwrap_or_else(|| chrono::Local::now().date_naive());
     let store = s.lock().unwrap();
     let profile = store.profile()?;
-    Ok(Json(engine::room::room(&store.accounts()?, &store.check_ins()?, &store.room_starts()?, profile.first_fhsa_year, as_of)))
+    Ok(Json(engine::room::room(&store.accounts()?, &store.check_ins()?, &store.room_starts()?, &profile, as_of)))
 }
 
 /// Room starting points, oldest first.
@@ -1007,9 +1012,8 @@ struct RoomStartResult {
     difference: Option<Cents>,
 }
 
-/// Adds a starting point copied from CRA (My Account or a Notice of
-/// Assessment); the latest per pool is the one used. Confirming room against
-/// a new NOA is adding one.
+/// Adds a starting point: a pool's room on 1 January of a year. The latest
+/// per pool is the one used; later years are worked out from it.
 #[utoipa::path(post, path = "/api/room-starts", request_body = RoomStart, responses((status = 201, body = RoomStartResult), (status = 400, body = ErrorBody)))]
 async fn add_room_start(State(s): State<AppState>, body: Result<Json<RoomStart>, JsonRejection>) -> ApiResult<(StatusCode, Json<RoomStartResult>)> {
     let Json(mut start) = body?;
@@ -1030,11 +1034,11 @@ async fn add_room_start(State(s): State<AppState>, body: Result<Json<RoomStart>,
     let (accounts, check_ins, starts, profile) = (store.accounts()?, store.check_ins()?, store.room_starts()?, store.profile()?);
     // What the current projection says for the same figure, to show the difference.
     let jan1 = NaiveDate::from_ymd_opt(start.year, 1, 1).expect("valid");
-    let before = engine::room::room(&accounts, &check_ins, &starts, profile.first_fhsa_year, jan1);
+    let before = engine::room::room(&accounts, &check_ins, &starts, &profile, jan1);
     let projected = match start.pool {
         Pool::Tfsa => before.tfsa.and_then(|t| t.years.iter().find(|y| y.year == start.year).map(|y| y.room)),
         Pool::Fhsa => before.fhsa.and_then(|t| t.years.iter().find(|y| y.year == start.year).map(|y| y.room)),
-        Pool::Rrsp => None, // depends on earned income the app can't see
+        Pool::Rrsp => before.rrsp.and_then(|t| t.years.iter().find(|y| y.year == start.year).map(|y| y.room)),
     };
     let today = chrono::Local::now().date_naive();
     start.id = store.add_room_start(&start, today)?;

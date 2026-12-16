@@ -43,7 +43,7 @@ async fn open_check_in() {
         id.insert(name, n(&a["id"]));
     }
     let b = |name: &str, cents: i64| json!({"account_id": id[name], "cents": cents});
-    call(&app, "POST", "/api/room-starts", Some(json!({"pool": "tfsa", "year": 2026, "room": 7_000_00, "source": "my_account"}))).await;
+    call(&app, "POST", "/api/room-starts", Some(json!({"pool": "tfsa", "year": 2026, "room": 7_000_00}))).await;
     let (s, _) = call(&app, "POST", "/api/check-ins", Some(json!({"date": "2026-11-30", "balances": [
         b("Chequing", 5_000_00), b("TFSA", 20_000_00), b("TFSA old bank", 3_000_00), b("RRSP", 10_000_00), b("Brokerage", 8_000_00)
     ]}))).await;

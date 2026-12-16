@@ -33,19 +33,19 @@ move items between the other lists as plans change.
 | 13 Dec 2026 | Monthly change: credit cards count in Debt paid with loans; the cash row is "Chequing & savings" |
 | 15 Dec 2026 | Savings pace: "Saved in" the year counts every amount split so far, matching the monthly change sheet |
 | 15 Dec 2026 | Contribution room: an Update button on each pool, contributions in plain ink, FHSA room for next year, the TFSA by-year table from two years of history |
+| 16 Dec 2026 | Contribution room worked out from one starting number per pool: the RRSP adds 18% of each year's earned income, keeping its March-to-February year; no CRA or NOA sources or badges; each card's edit form opens in the card; a contributions sheet by month for a year or by year over all history, with a Total column; spousal RRSPs moved to 1.0 |
 
 **Now**: Alpha in real use. Real net worth data goes in, and feedback is
 fixed as it comes.
 
 **Next**
-- Alpha loose ends: withdraw-and-redeposit warnings for imported history,
-  spousal RRSPs.
+- Alpha loose ends: withdraw-and-redeposit warnings for imported history.
 - Beta: transactions, bank file import, spending and cash flow.
 - The tax engine, built and tested on its own while Beta is underway.
 
 **Later**
 - 1.0: planning from actuals (tax, QPP, OAS, projection, scenarios), and
-  French.
+  French; spousal RRSPs.
 - 1.1: budgeting.
 - After 1.1: see the candidates at the end of this page.
 

@@ -30,9 +30,9 @@ add '{"name": "Visa", "kind": "credit_card"}'
 curl -sf -X POST "$url/api/imports?layout=wide&name=demo-history.csv" \
   -H 'content-type: text/csv' --data-binary @"$demo/history.csv" >/dev/null
 json() { curl -sf -X "$1" "$url$2" -H 'content-type: application/json' -d "$3" >/dev/null; }
-json PUT /api/profile '{"province": "QC", "birth_year": 1990, "first_fhsa_year": 2025}'
-json POST /api/room-starts '{"pool": "tfsa", "year": 2026, "room": 2000000, "source": "my_account"}'
-json POST /api/room-starts '{"pool": "rrsp", "year": 2026, "room": 1850000, "unused": 0, "source": "noa"}'
+json PUT /api/profile '{"province": "QC", "birth_year": 1990, "first_fhsa_year": 2025, "earned_income": [{"year": 2026, "cents": 8500000}]}'
+json POST /api/room-starts '{"pool": "tfsa", "year": 2026, "room": 2000000}'
+json POST /api/room-starts '{"pool": "rrsp", "year": 2026, "room": 1850000, "unused": 0}'
 mortgage=$(curl -sf "$url/api/accounts" | grep -o '"id":[0-9]*,"name":"Mortgage"' | grep -o '[0-9]*')
 json PUT "/api/accounts/$mortgage/loan" '{"rate_pct": "4.19", "payment": 320000, "frequency": "monthly", "compounding": "semi_annual"}'
 

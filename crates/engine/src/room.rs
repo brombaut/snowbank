@@ -1,7 +1,7 @@
 //! Contribution room for the TFSA, RRSP and FHSA pools. Room belongs to the
 //! person: each pool is shared by every account of its kind.
 
-use crate::{Account, AccountKind, Cents, CheckIn, MovementKind};
+use crate::{Account, AccountKind, Cents, CheckIn, EarnedIncome, MovementKind, Profile};
 use chrono::{Datelike, NaiveDate};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -90,28 +90,17 @@ impl Pool {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum RoomSource {
-    /// CRA My Account.
-    MyAccount,
-    /// Notice of Assessment.
-    Noa,
-    /// Entered by the user from elsewhere.
-    Manual,
-}
-
-/// A starting point for a pool, copied from CRA.
+/// A starting point for a pool.
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct RoomStart {
     #[serde(default)]
     pub id: i64,
     pub pool: Pool,
-    /// TFSA: room on 1 January of this year. RRSP: deduction limit for this
-    /// year (from the previous year's NOA). FHSA: participation room for this year.
+    /// TFSA: room on 1 January of this year. RRSP: room for this year, used by
+    /// contributions after its first 60 days. FHSA: participation room for this year.
     pub year: i32,
     pub room: Cents,
-    /// RRSP only: unused contributions on the same NOA.
+    /// RRSP only: unused contributions, taken off `room`.
     #[serde(default)]
     pub unused: Cents,
     /// FHSA only: lifetime contributions made before `year`.
@@ -123,7 +112,6 @@ pub struct RoomStart {
     /// TFSA only: withdrawals made since the starting point that aren't recorded in Snowbank.
     #[serde(default)]
     pub unrecorded_withdrawals: Cents,
-    pub source: RoomSource,
     /// When it was entered (YYYY-MM-DD).
     #[serde(default)]
     pub entered_on: Option<NaiveDate>,
@@ -176,7 +164,7 @@ pub struct Statement {
     pub transfers_in_count: usize,
     /// Figures beyond today, in pencil: e.g. room on 1 January next year.
     pub next: Vec<Line>,
-    /// Year by year from the start (TFSA and FHSA).
+    /// Year by year from the start.
     pub years: Vec<YearRow>,
 }
 
@@ -191,12 +179,13 @@ pub struct AccountContributions {
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct YearRow {
     pub year: i32,
-    /// TFSA: room on 1 January. FHSA: participation room for the year.
+    /// TFSA: room on 1 January. RRSP: room for the year. FHSA: participation room for the year.
     pub room: Cents,
-    /// TFSA: room carried in from the year before (room - limit - restored).
+    /// Room carried in from the year before (TFSA: room - limit - restored).
     pub carried_in: Cents,
     /// TFSA: the previous year's withdrawals, back as room on 1 January.
     pub restored: Cents,
+    /// TFSA and FHSA: the year's limit. RRSP: room added from the year before's earned income.
     pub limit: Limit,
     pub contributions: Cents,
     pub withdrawals: Cents,
@@ -212,6 +201,31 @@ pub struct RoomReport {
     pub fhsa: Option<Statement>,
     /// Where the yearly limits come from.
     pub limits_source: String,
+    /// Contributions by pool and month, with the room year each counts for
+    /// (the RRSP's first 60 days count for the year before).
+    pub contributions: Vec<ContributionMonth>,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct ContributionMonth {
+    pub pool: Pool,
+    /// YYYY-MM.
+    pub month: String,
+    /// The room year it counts for.
+    pub year: i32,
+    pub cents: Cents,
+}
+
+fn contributions(accounts: &[Account], check_ins: &[CheckIn]) -> Vec<ContributionMonth> {
+    let mut by: BTreeMap<(i32, String, &'static str), (Pool, Cents)> = BTreeMap::new();
+    for pool in [Pool::Tfsa, Pool::Rrsp, Pool::Fhsa] {
+        for (d, c) in flows(pool, accounts, check_ins).contributions {
+            let year = if pool == Pool::Rrsp && d <= sixty_day_end(d.year()) { d.year() - 1 } else { d.year() };
+            let e = by.entry((year, d.format("%Y-%m").to_string(), pool.as_str())).or_insert((pool, Cents(0)));
+            e.1 = e.1 + c;
+        }
+    }
+    by.into_iter().map(|((year, month, _), (pool, cents))| ContributionMonth { pool, month, year, cents }).collect()
 }
 
 /// Contributions and withdrawals into a pool, by date, at full value (registered
@@ -360,35 +374,78 @@ fn tfsa(start: &RoomStart, accounts: &[Account], check_ins: &[CheckIn], as_of: N
     }
 }
 
-/// RRSP: room = NOA deduction limit - unused contributions. Contributions
-/// after the first 60 days of that year use it; earlier ones are already in
-/// the NOA. Until the next NOA arrives, later contributions keep counting.
-fn rrsp(start: &RoomStart, accounts: &[Account], check_ins: &[CheckIn], as_of: NaiveDate, l: &Limits) -> Statement {
+/// RRSP: a year's room is used by contributions from day 61 of that year to
+/// day 60 of the next (the first 60 days can count for the year before). Each
+/// year adds 18% of the previous year's earned income, up to that year's
+/// limit. Withdrawals don't give room back.
+// ponytail: no pension adjustment; add one with DPSP / DC pension accounts.
+fn rrsp(start: &RoomStart, accounts: &[Account], check_ins: &[CheckIn], income: &[EarnedIncome], as_of: NaiveDate, l: &Limits) -> Statement {
     let f = flows(Pool::Rrsp, accounts, check_ins);
-    let after = sixty_day_end(start.year);
-    let recorded: Cents = f.contributions.iter().filter(|(d, _)| *d > after && *d <= as_of).map(|(_, c)| *c).sum();
-    let contributions = recorded + start.unrecorded_contributions;
-    let room = start.room - start.unused;
-    let available = room - contributions;
+    // Room added on 1 January of `year`, from the year before's earned income.
+    let new_room = |year: i32| {
+        let earned = income.iter().find(|e| e.year == year - 1).map_or(0, |e| e.cents.0);
+        let limit = l.rrsp(year);
+        Limit { year, cents: Cents((earned * 18 / 100).min(limit.cents.0)), official: limit.official }
+    };
+    // Contributions from day 61 of `year` to day 60 of the next, up to as_of.
+    let window = |year: i32| (sixty_day_end(year) + chrono::Days::new(1), sixty_day_end(year + 1).min(as_of));
+    let in_window = |v: &[(NaiveDate, Cents)], year: i32| -> Cents {
+        let (from, to) = window(year);
+        v.iter().filter(|(d, _)| *d >= from && *d <= to).map(|(_, c)| *c).sum()
+    };
+    let tax_year = if as_of <= sixty_day_end(as_of.year()) { as_of.year() - 1 } else { as_of.year() };
+    let current = tax_year.max(start.year);
+    let mut years: Vec<YearRow> = vec![];
+    for year in start.year..=current {
+        let (room, added) = match years.last() {
+            None => (start.room - start.unused, Limit { year, cents: Cents(0), official: true }),
+            Some(prev) => (prev.left + new_room(year).cents, new_room(year)),
+        };
+        let extra = if year == start.year { start.unrecorded_contributions } else { Cents(0) };
+        let contributions = in_window(&f.contributions, year) + extra;
+        years.push(YearRow {
+            year,
+            room,
+            carried_in: room - added.cents,
+            restored: Cents(0),
+            limit: added,
+            contributions,
+            withdrawals: in_window(&f.withdrawals, year),
+            left: room - contributions,
+        });
+    }
+    let now = years.last().expect("a year").clone();
+    let lines = if years.len() > 1 {
+        vec![
+            Line { item: "carried".into(), cents: now.carried_in, projected: false, year: Some(current - 1) },
+            Line { item: "new_room".into(), cents: now.limit.cents, projected: false, year: Some(current - 1) },
+        ]
+    } else {
+        vec![line("room_for", now.room)]
+    };
     let allowance = Cents(l.rrsp_overcontribution_allowance * 100);
+    let next = new_room(current + 1);
+    let (from, to) = window(current);
+    let (transfers_in, transfers_in_count) = transfers(&f, from, to);
     Statement {
         pool: Pool::Rrsp,
-        year: start.year,
+        year: current,
         start: start.clone(),
-        lines: vec![line("deduction_limit", start.room), line("unused", Cents(-start.unused.0))],
-        room,
-        contributions,
-        available,
-        state: state(available, allowance),
+        lines,
+        room: now.room,
+        contributions: now.contributions,
+        available: now.left,
+        state: state(now.left, allowance),
         accounts: pool_accounts(Pool::Rrsp, accounts),
-        by_account: by_account(&f, Pool::Rrsp, accounts, after + chrono::Days::new(1), as_of),
-        transfers_in: transfers(&f, after + chrono::Days::new(1), as_of).0,
-        transfers_in_count: transfers(&f, after + chrono::Days::new(1), as_of).1,
+        by_account: by_account(&f, Pool::Rrsp, accounts, from, to),
+        transfers_in,
+        transfers_in_count,
         next: vec![
             line("allowance", allowance),
-            Line { item: "counts_until".into(), cents: Cents(0), projected: false, year: Some(start.year + 1) },
+            Line { item: "new_room".into(), cents: next.cents, projected: true, year: Some(current) },
+            Line { item: "room_next".into(), cents: now.left + next.cents, projected: true, year: Some(current + 1) },
         ],
-        years: vec![],
+        years,
     }
 }
 
@@ -457,11 +514,11 @@ fn fhsa(start: &RoomStart, accounts: &[Account], check_ins: &[CheckIn], as_of: N
 
 /// Room for each pool with a starting point (the latest per pool). An FHSA
 /// with no starting point starts from `first_fhsa_year`, if given.
-pub fn room(accounts: &[Account], check_ins: &[CheckIn], starts: &[RoomStart], first_fhsa_year: Option<i32>, as_of: NaiveDate) -> RoomReport {
+pub fn room(accounts: &[Account], check_ins: &[CheckIn], starts: &[RoomStart], profile: &Profile, as_of: NaiveDate) -> RoomReport {
     let l = limits();
     let latest = |pool: Pool| starts.iter().filter(|s| s.pool == pool).max_by_key(|s| (s.year, s.id));
     let fhsa_start = latest(Pool::Fhsa).cloned().or_else(|| {
-        first_fhsa_year.map(|year| RoomStart {
+        profile.first_fhsa_year.map(|year| RoomStart {
             id: 0,
             pool: Pool::Fhsa,
             year,
@@ -470,15 +527,15 @@ pub fn room(accounts: &[Account], check_ins: &[CheckIn], starts: &[RoomStart], f
             lifetime_before: Cents(0),
             unrecorded_contributions: Cents(0),
             unrecorded_withdrawals: Cents(0),
-            source: RoomSource::Manual,
             entered_on: None,
         })
     });
     RoomReport {
         as_of,
         tfsa: latest(Pool::Tfsa).map(|s| tfsa(s, accounts, check_ins, as_of, &l)),
-        rrsp: latest(Pool::Rrsp).map(|s| rrsp(s, accounts, check_ins, as_of, &l)),
+        rrsp: latest(Pool::Rrsp).map(|s| rrsp(s, accounts, check_ins, &profile.earned_income, as_of, &l)),
         fhsa: fhsa_start.map(|s| fhsa(&s, accounts, check_ins, as_of, &l)),
         limits_source: l.source.clone(),
+        contributions: contributions(accounts, check_ins),
     }
 }

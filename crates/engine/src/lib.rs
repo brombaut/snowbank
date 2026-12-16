@@ -330,6 +330,16 @@ pub struct Profile {
     pub province: String,
     /// The year the first FHSA was opened; FHSA room starts that year.
     pub first_fhsa_year: Option<i32>,
+    /// Earned income by calendar year: 18% of it, up to the year's limit,
+    /// is new RRSP room the next January.
+    #[serde(default)]
+    pub earned_income: Vec<EarnedIncome>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, ToSchema)]
+pub struct EarnedIncome {
+    pub year: i32,
+    pub cents: Cents,
 }
 
 /// A history import, which can be undone as a whole.

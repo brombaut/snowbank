@@ -111,7 +111,7 @@ calculated by the engine on each request; Alpha has no cached totals.
 | Check-ins: a date and balances for the accounts touched | Contribution room per pool |
 | Money movements in a check-in: contribution, withdrawal, or direct transfer (with the other account), each with the day it moved | Savings pace, 12-month average |
 | The open check-in: a draft of the month's check-in | |
-| Room starting points copied from CRA (My Account or Notice of Assessment) | Flags (large jump, withdraw-and-redeposit, over-contribution) |
+| Room starting points | Flags (large jump, withdraw-and-redeposit, over-contribution) |
 | Import batches (each record notes its batch) | Projected values |
 
 **The check-in is open through the month.** Balances and money moved are

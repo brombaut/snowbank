@@ -55,17 +55,16 @@ async fn contribution_room() {
     let b = |name: &str, cents: i64| json!({"account_id": id[name], "cents": cents});
     let m = |name: &str, kind: &str, cents: i64| json!({"account_id": id[name], "kind": kind, "cents": cents});
 
-    // Starting points: TFSA room on 1 Jan 2026 from My Account; the 2025 NOA's
-    // RRSP deduction limit for 2026 with unused contributions; first FHSA in 2025.
-    call(&app, "POST", "/api/room-starts", Some(json!({"pool": "tfsa", "year": 2026, "room": 9_880_00, "source": "my_account"}))).await;
-    call(&app, "POST", "/api/room-starts", Some(json!({"pool": "rrsp", "year": 2026, "room": 31_240_00, "unused": 2_000_00, "source": "noa"}))).await;
+    // Starting points: TFSA and RRSP room on 1 Jan 2026; first FHSA in 2025.
+    call(&app, "POST", "/api/room-starts", Some(json!({"pool": "tfsa", "year": 2026, "room": 9_880_00}))).await;
+    call(&app, "POST", "/api/room-starts", Some(json!({"pool": "rrsp", "year": 2026, "room": 29_240_00}))).await;
     let (s, p) = call(&app, "PUT", "/api/profile", Some(json!({"province": "qc", "birth_year": 1990, "first_fhsa_year": 2025}))).await;
     assert_eq!((s, &p["province"]), (StatusCode::OK, &json!("QC")));
 
     check_in(&app, false, "2025-06-30",
         json!([b("TFSA", 20_000_00), b("TFSA old bank", 8_120_00), b("RRSP", 50_000_00), b("Group RRSP", 10_000_00), b("FHSA", 3_000_00)]),
         json!([m("FHSA", "contribution", 3_000_00)])).await;
-    // An RRSP contribution in the first 60 days of 2026: already in the 2025 NOA.
+    // An RRSP contribution in the first 60 days of 2026 counts for 2025.
     check_in(&app, false, "2026-02-15", json!([b("RRSP", 52_000_00)]), json!([m("RRSP", "contribution", 1_500_00)])).await;
     // RRSP and group RRSP share one room.
     check_in(&app, false, "2026-04-30",
@@ -97,9 +96,8 @@ async fn contribution_room() {
     let next: Vec<_> = t["next"].as_array().unwrap().iter().map(|l| (l["item"].as_str().unwrap().to_owned(), n(&l["cents"]), l["projected"].as_bool().unwrap())).collect();
     assert_eq!(next, vec![("withdrawals_back".into(), 2_500_00, true), ("limit".into(), 7_500_00, false), ("room_jan1".into(), 13_880_00, true)]);
 
-    // RRSP: 31,240.00 - 2,000.00 unused = 29,240.00; after the first 60 days,
-    // 6,000.00 + 12,600.00 = 18,600.00 contributed (the 15 Feb 1,500.00 isn't
-    // counted); 10,640.00 available.
+    // RRSP: 29,240.00 for 2026; after the first 60 days, 6,000.00 + 12,600.00
+    // = 18,600.00 contributed (the 15 Feb 1,500.00 isn't counted); 10,640.00 available.
     let r2 = &room["rrsp"];
     assert_eq!((n(&r2["room"]), n(&r2["contributions"]), n(&r2["available"])), (29_240_00, 18_600_00, 10_640_00));
     assert_eq!(r2["accounts"].as_array().unwrap().len(), 2);
@@ -139,7 +137,7 @@ async fn contribution_room() {
     assert!(r["flags"].as_array().unwrap().iter().any(|f| f["message"].as_str().unwrap().starts_with("These contributions put you $1,120.00 over your TFSA room for 2026.")));
 
     // Confirming room against CRA: 13,500.00 for 1 Jan 2027, against 13,880.00 projected.
-    let (s, c) = call(&app, "POST", "/api/room-starts", Some(json!({"pool": "tfsa", "year": 2027, "room": 13_500_00, "source": "my_account"}))).await;
+    let (s, c) = call(&app, "POST", "/api/room-starts", Some(json!({"pool": "tfsa", "year": 2027, "room": 13_500_00}))).await;
     assert_eq!(s, StatusCode::CREATED, "{c}");
     assert_eq!((n(&c["projected"]), n(&c["difference"])), (13_880_00, -380_00));
     let (_, room) = call(&app, "GET", "/api/room?as_of=2027-01-15", None).await;

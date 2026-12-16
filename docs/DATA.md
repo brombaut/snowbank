@@ -28,7 +28,7 @@ worth, change, savings, room, payoff dates) is calculated from it on
 request. The schema is a documented contract: the migrations in
 [`crates/storage/migrations/`](../crates/storage/migrations/) create it,
 with a comment on every table and column. Its format version is SQLite's
-`user_version` (currently 9).
+`user_version` (currently 12).
 
 | Table | One row per |
 |---|---|
@@ -39,7 +39,8 @@ with a comment on every table and column. Its format version is SQLite's
 | `check_in_draft` | The open check-in: the month's balances and money moved entered so far, as JSON (one row at most) |
 | `import_batches` | History import, so it can be undone |
 | `profile` | Birth year, province, year the first FHSA was opened (one row) |
-| `room_starts` | Contribution room starting point copied from CRA (My Account or a Notice of Assessment) |
+| `room_starts` | Contribution room starting point for a pool: room on 1 January of a year |
+| `earned_income` | Earned income by calendar year, for new RRSP room the next January |
 | `loan_details` | A loan's rate, payment, frequency and compounding |
 | `pace_assumptions` | Savings pace assumptions the user edited (one row; empty means the default) |
 

@@ -80,13 +80,13 @@ App shell: a 208px `ice-deep` sidebar headed by the logo lockup (lighter layers,
 | FirstRun | First-run setup: data folder, first account, optional checklist |
 | NetWorth | Total, assets vs. liabilities, change since check-in, contributions vs. growth, per-account sheet |
 | CheckIn | Balance check-in with money in / out and direct transfers; withdraw-and-redeposit flag |
-| ContributionRoom | TFSA, RRSP (shared with group RRSP), FHSA room; confirmed vs. projected; NOA confirmation |
+| ContributionRoom | TFSA, RRSP (shared with group RRSP), FHSA room; current vs. projected |
 | SavingsPace | Savings from balances, 12-month average, "at your current pace" in today's dollars, sourced assumptions |
 | Sheet, Figures, Controls | The primitives the screens are built from |
 
 The mocks are in [`screens/`](screens/README.md), one folder per card.
 
-Not yet mocked: history import preview, NOA confirmation dialog, debt payoff detail, backups / export.
+Not yet mocked: history import preview, debt payoff detail, backups / export.
 
 ## Building with it
 

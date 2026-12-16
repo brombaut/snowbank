@@ -64,9 +64,8 @@ async fn alpha_done_when() {
         let a = post(&app, "/api/accounts", json!({"name": name, "kind": kind, "share_pct": share})).await;
         id.insert(name, n(&a["id"]));
     }
-    post(&app, "/api/room-starts", json!({"pool": "tfsa", "year": 2026, "room": 10_000_00, "source": "my_account"})).await;
-    // Before the NOA arrives: the 2026 RRSP deduction limit from My Account, no unused contributions known.
-    post(&app, "/api/room-starts", json!({"pool": "rrsp", "year": 2026, "room": 25_000_00, "unused": 0, "source": "my_account"})).await;
+    post(&app, "/api/room-starts", json!({"pool": "tfsa", "year": 2026, "room": 10_000_00})).await;
+    post(&app, "/api/room-starts", json!({"pool": "rrsp", "year": 2026, "room": 25_000_00})).await;
     let (s, _) = send(&app, "PUT", "/api/profile", "application/json", json!({"province": "qc", "birth_year": 1990}).to_string()).await;
     assert_eq!(s, StatusCode::OK);
 
@@ -158,21 +157,29 @@ async fn alpha_done_when() {
     let next: Vec<_> = t["next"].as_array().unwrap().iter().map(|l| (l["item"].as_str().unwrap(), n(&l["cents"]))).collect();
     assert_eq!(next, vec![("withdrawals_back", 2_000_00), ("limit", 7_500_00), ("room_jan1", 17_000_00)]);
 
-    // RRSP room, one pool for the RRSP and the group RRSP: 25,000 limit; the
-    // 3,000 put in on 28 Feb (first 60 days) belongs to 2025 and isn't counted;
+    // RRSP room, one pool for the RRSP and the group RRSP: 25,000 for 2026; the
+    // 3,000 put in on 28 Feb (first 60 days) counts for 2025, not 2026;
     // 4,000 + 2,000 = 6,000 contributed; 19,000.00 available.
     let r2 = &room["rrsp"];
     assert_eq!((n(&r2["room"]), n(&r2["contributions"]), n(&r2["available"])), (25_000_00, 6_000_00, 19_000_00));
     let by: Vec<_> = r2["by_account"].as_array().unwrap().iter().map(|a| (n(&a["account_id"]), n(&a["contributions"]), n(&a["employer"]))).collect();
     assert_eq!(by, vec![(id["RRSP"], 4_000_00, 0), (id["Group RRSP"], 2_000_00, 1_000_00)]);
+    // The contributions sheet: the 28 Feb RRSP 3,000 counts for 2025.
+    let feb = room["contributions"].as_array().unwrap().iter().find(|c| c["pool"] == "rrsp" && c["month"] == "2026-02").unwrap();
+    assert_eq!((feb["year"].as_i64(), n(&feb["cents"])), (Some(2025), 3_000_00));
 
-    // The NOA arrives: same 25,000 limit, and the 28 Feb 3,000 wasn't deducted,
-    // so it shows as unused contributions. Available: 25,000 - 3,000 - 6,000 = 16,000.00.
-    let c = post(&app, "/api/room-starts", json!({"pool": "rrsp", "year": 2026, "room": 25_000_00, "unused": 3_000_00, "source": "noa"})).await;
-    assert_eq!(c["start"]["source"], "noa");
+    // Earned income 2026 of 100,000 adds 18% = 18,000 for 2027 (under the
+    // 35,390 limit): 19,000 + 18,000 = 37,000.00. Until 1 Mar 2027 the card
+    // stays on 2026; after it, it rolls over to 2027.
+    let (s, _) = send(&app, "PUT", "/api/profile", "application/json",
+        json!({"province": "QC", "birth_year": 1990, "earned_income": [{"year": 2026, "cents": 100_000_00}]}).to_string()).await;
+    assert_eq!(s, StatusCode::OK);
     let room = get(&app, "/api/room?as_of=2026-04-30").await;
-    let r2 = &room["rrsp"];
-    assert_eq!((n(&r2["room"]), n(&r2["contributions"]), n(&r2["available"])), (22_000_00, 6_000_00, 16_000_00));
+    let next: Vec<_> = room["rrsp"]["next"].as_array().unwrap().iter().map(|l| (l["item"].as_str().unwrap(), n(&l["cents"]))).collect();
+    assert_eq!(next, vec![("allowance", 2_000_00), ("new_room", 18_000_00), ("room_next", 37_000_00)]);
+    assert_eq!(get(&app, "/api/room?as_of=2027-02-15").await["rrsp"]["year"].as_i64(), Some(2026));
+    let r2 = &get(&app, "/api/room?as_of=2027-03-15").await["rrsp"];
+    assert_eq!((r2["year"].as_i64(), n(&r2["room"]), n(&r2["available"])), (Some(2027), 37_000_00, 37_000_00));
 
     drop(app);
     std::fs::remove_dir_all(&dir).unwrap();

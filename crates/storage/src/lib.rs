@@ -4,8 +4,8 @@ use chrono::NaiveDate;
 use engine::loans::{Compounding, Frequency, LoanDetails};
 use engine::pace::{AssetMix, SavedAssumptions};
 use rust_decimal::Decimal;
-use engine::room::{Pool, RoomSource, RoomStart};
-use engine::{Account, AccountBalance, AccountColour, AccountKind, Cents, CheckIn, ImportBatch, Movement, MovementKind, NewCheckIn, Profile};
+use engine::room::{Pool, RoomStart};
+use engine::{Account, AccountBalance, AccountColour, AccountKind, Cents, CheckIn, EarnedIncome, ImportBatch, Movement, MovementKind, NewCheckIn, Profile};
 use rusqlite::{Connection, params};
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
@@ -32,6 +32,8 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0008_pace_assumptions.sql"),
     include_str!("../migrations/0009_open_check_in.sql"),
     include_str!("../migrations/0010_colour_grid.sql"),
+    include_str!("../migrations/0011_drop_room_source.sql"),
+    include_str!("../migrations/0012_earned_income.sql"),
 ];
 
 pub struct Store {
@@ -197,7 +199,12 @@ impl Store {
 
     pub fn profile(&self) -> Result<Profile> {
         self.conn.query_row("SELECT birth_year, province, first_fhsa_year FROM profile WHERE id = 1", [], |r| {
-            Ok(Profile { birth_year: r.get(0)?, province: r.get(1)?, first_fhsa_year: r.get(2)? })
+            Ok(Profile { birth_year: r.get(0)?, province: r.get(1)?, first_fhsa_year: r.get(2)?, earned_income: vec![] })
+        })
+        .and_then(|mut p| {
+            let mut stmt = self.conn.prepare("SELECT year, cents FROM earned_income ORDER BY year")?;
+            p.earned_income = stmt.query_map([], |r| Ok(EarnedIncome { year: r.get(0)?, cents: Cents(r.get(1)?) }))?.collect::<Result<_>>()?;
+            Ok(p)
         })
     }
 
@@ -237,10 +244,16 @@ impl Store {
 
     pub fn set_profile(&self, p: &Profile) -> Result<()> {
         self.daily_backup()?;
-        self.conn.execute(
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute(
             "UPDATE profile SET birth_year = ?1, province = ?2, first_fhsa_year = ?3 WHERE id = 1",
             params![p.birth_year, p.province, p.first_fhsa_year],
         )?;
+        tx.execute("DELETE FROM earned_income", [])?;
+        for e in &p.earned_income {
+            tx.execute("INSERT INTO earned_income (year, cents) VALUES (?1, ?2)", params![e.year, e.cents.0])?;
+        }
+        tx.commit()?;
         Ok(())
     }
 
@@ -248,11 +261,10 @@ impl Store {
     pub fn room_starts(&self) -> Result<Vec<RoomStart>> {
         let mut stmt = self.conn.prepare(
             "SELECT id, pool, year, room_cents, unused_cents, lifetime_before_cents, unrecorded_contributions_cents,
-                    unrecorded_withdrawals_cents, source, entered_on FROM room_starts ORDER BY year, id",
+                    unrecorded_withdrawals_cents, entered_on FROM room_starts ORDER BY year, id",
         )?;
         stmt.query_map([], |r| {
             let pool: String = r.get(1)?;
-            let source: String = r.get(8)?;
             Ok(RoomStart {
                 id: r.get(0)?,
                 pool: Pool::parse(&pool).expect("known pool"),
@@ -262,12 +274,7 @@ impl Store {
                 lifetime_before: Cents(r.get(5)?),
                 unrecorded_contributions: Cents(r.get(6)?),
                 unrecorded_withdrawals: Cents(r.get(7)?),
-                source: match source.as_str() {
-                    "my_account" => RoomSource::MyAccount,
-                    "noa" => RoomSource::Noa,
-                    _ => RoomSource::Manual,
-                },
-                entered_on: r.get(9)?,
+                entered_on: r.get(8)?,
             })
         })?
         .collect()
@@ -275,18 +282,13 @@ impl Store {
 
     pub fn add_room_start(&self, s: &RoomStart, entered_on: NaiveDate) -> Result<i64> {
         self.daily_backup()?;
-        let source = match s.source {
-            RoomSource::MyAccount => "my_account",
-            RoomSource::Noa => "noa",
-            RoomSource::Manual => "manual",
-        };
         self.conn.execute(
             "INSERT INTO room_starts (pool, year, room_cents, unused_cents, lifetime_before_cents,
-                 unrecorded_contributions_cents, unrecorded_withdrawals_cents, source, entered_on)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                 unrecorded_contributions_cents, unrecorded_withdrawals_cents, entered_on)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
             params![
                 s.pool.as_str(), s.year, s.room.0, s.unused.0, s.lifetime_before.0,
-                s.unrecorded_contributions.0, s.unrecorded_withdrawals.0, source, entered_on
+                s.unrecorded_contributions.0, s.unrecorded_withdrawals.0, entered_on
             ],
         )?;
         Ok(self.conn.last_insert_rowid())
