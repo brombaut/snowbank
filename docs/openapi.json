@@ -2428,7 +2428,7 @@
           },
           "saved_this_year": {
             "$ref": "#/components/schemas/Cents",
-            "description": "Saved this calendar year, in months with savings data."
+            "description": "Saved this calendar year: every amount split so far, as in the monthly change sheet."
           }
         }
       },

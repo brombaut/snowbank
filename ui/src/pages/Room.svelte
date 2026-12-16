@@ -8,8 +8,8 @@
   const room = $derived(data.room!);
   const today = new Date();
   const year = today.getFullYear();
-  /** The pool whose starting point is being entered, or the picker for one. */
-  let editing = $state<Pool | 'pick' | null>(null);
+  /** The pool whose starting point is being entered. */
+  let editing = $state<Pool | null>(null);
   let notice = $state('');
 
   const pools: { pool: Pool; title: string }[] = [
@@ -31,6 +31,8 @@
   const done = (text: string) => ([editing, notice] = [null, text]);
 </script>
 
+{#snippet minus(c: number)}<span class="cfp-num">{c ? '−' : ''}{formatAmount(c)}</span>{/snippet}
+
 {#snippet tick()}
   <svg class="cfp-tick" viewBox="0 0 12 12" aria-label={t('room.confirmed')}><path d="M2 6.5l2.5 2.5L10 3" /></svg>
 {/snippet}
@@ -39,10 +41,6 @@
   <div>
     <h1 class="cfp-display">{t('room.title', { year })}</h1>
   </div>
-  <div class="head-actions">
-    <button class="cfp-btn quiet" type="button" onclick={() => (editing = 'pick')}>{t('room.update')}</button>
-    <button class="cfp-btn" type="button" onclick={() => (editing = 'rrsp')}>{t('room.confirm_noa')}</button>
-  </div>
 </header>
 
 {#if notice}<div class="cfp-note" role="status">{notice}</div>{/if}
@@ -50,18 +48,9 @@
 {#if editing}
   <section class="cfp-panel">
     <header>
-      <h2 class="cfp-heading">{editing === 'pick' ? t('room.update') : t('room.update_pool', { pool: editing.toUpperCase() })}</h2>
-      {#if editing === 'pick'}
-        <span class="picker">
-          {#each pools as { pool, title } (pool)}<button class="cfp-btn" type="button" onclick={() => (editing = pool)}>{title}</button>{/each}
-        </span>
-      {/if}
+      <h2 class="cfp-heading">{t('room.update_pool', { pool: editing.toUpperCase() })}</h2>
     </header>
-    {#if editing !== 'pick'}
-      {#key editing}<RoomForm pool={editing} {done} />{/key}
-    {:else}
-      <div class="cfp-pad"><button class="cfp-btn quiet" type="button" onclick={() => (editing = null)}>{t('room.form.cancel')}</button></div>
-    {/if}
+    {#key editing}<RoomForm pool={editing} {done} />{/key}
   </section>
 {/if}
 
@@ -93,7 +82,7 @@
               </tr>
               <tr>
                 <td>{s.by_account.length > 1 ? t('room.contributions_n', { n: s.by_account.length }) : t('room.contributions')}</td>
-                <td class="r"><Amount cents={-s.contributions} /></td>
+                <td class="r">{@render minus(s.contributions)}</td>
               </tr>
               {#if s.transfers_in_count}
                 <tr><td>{t('room.transfers_in', { n: s.transfers_in_count })}</td><td class="r"><span class="cfp-num">0.00</span></td></tr>
@@ -107,11 +96,11 @@
               {#each s.by_account as a (a.account_id)}
                 <tr>
                   <td>{nameOf(a.account_id)}{#if a.employer}<span class="cfp-caption"> · {t('room.you_employer', { you: formatAmount(a.contributions - a.employer), employer: formatAmount(a.employer) })}</span>{/if}</td>
-                  <td class="r"><Amount cents={-a.contributions} /></td>
+                  <td class="r">{@render minus(a.contributions)}</td>
                 </tr>
               {/each}
               {#if unrecorded(s)}
-                <tr><td>{t('room.unrecorded')}</td><td class="r"><Amount cents={-unrecorded(s)} /></td></tr>
+                <tr><td>{t('room.unrecorded')}</td><td class="r">{@render minus(unrecorded(s))}</td></tr>
               {/if}
             {:else}
               {#each s.lines as l (l.item)}
@@ -121,19 +110,20 @@
                 </tr>
               {/each}
               {#if s.lines.length > 1}<tr class="sub"><td>{t('room.room_for', { year: s.year })}</td><td class="r"><Amount cents={s.room} /></td></tr>{/if}
-              <tr><td>{t('room.row.contributions')} {s.year}</td><td class="r"><Amount cents={-s.contributions} /></td></tr>
+              <tr><td>{t('room.row.contributions')} {s.year}</td><td class="r">{@render minus(s.contributions)}</td></tr>
             {/if}
             <tr class="total"><td>{t('room.available')}</td><td class="r"><Amount cents={s.available} /></td></tr>
-            {#each s.next.filter((l) => l.item !== 'counts_until' && l.item !== 'room_next') as l (l.item)}
+            {#each s.next.filter((l) => l.item !== 'counts_until') as l (l.item)}
               {@const label = {
                 withdrawals_back: t('room.withdrawals_back', { year: (l.year ?? year) - 1 }),
                 limit: t('room.limit', { year: l.year ?? year }),
                 room_jan1: t('room.room_jan1', { year: l.year ?? year }),
+                room_next: t('room.room_next', { year: l.year ?? year }),
                 allowance: t('room.allowance'),
                 lifetime_used: t('room.lifetime_used'),
                 lifetime_left: t('room.lifetime_left'),
               }[l.item] ?? l.item}
-              <tr class:sub={l.item === 'room_jan1'}>
+              <tr class:sub={l.item === 'room_jan1' || l.item === 'room_next'}>
                 <td>{label}{#if l.item === 'limit' && l.projected}<span class="cfp-caption"> · {t('room.estimate')}</span>{/if}</td>
                 <td class="r">
                   {#if l.projected}<span class="cfp-num is-pencil" class:u={l.item === 'limit'}>{formatAmount(l.cents)}</span>
@@ -152,11 +142,11 @@
             </span>
             <span>{s.available >= 0 ? t('room.left', { amount: formatAmount(s.available) }) : t('room.over_by', { amount: formatAmount(s.available) })}</span>
           </div>
-          <p class="cfp-caption">
-            {#if pool === 'tfsa'}{t('room.tfsa_note')}
-            {:else if pool === 'rrsp'}{t('room.rrsp_note', { date: formatDayMonth(sixtyDayEnd(s.year + 1)) + ' ' + (s.year + 1), year: s.year })}
+          {#if pool !== 'tfsa'}<p class="cfp-caption">
+            {#if pool === 'rrsp'}{t('room.rrsp_note', { date: formatDayMonth(sixtyDayEnd(s.year + 1)) + ' ' + (s.year + 1), year: s.year })}
             {:else}{@const opened = data.profile?.first_fhsa_year ?? s.start.year}{t('room.fhsa_note', { year: opened, end: fhsaEnd(opened) })}{/if}
-          </p>
+          </p>{/if}
+          <button class="cfp-btn quiet update" type="button" onclick={() => (editing = pool)}>{t('room.update')}</button>
         </div>
       {:else}
         <div class="cfp-pad foot">
@@ -168,7 +158,7 @@
   {/each}
 </div>
 
-{#if room.tfsa}
+{#if room.tfsa && room.tfsa.years.length > 1}
   {@const s = room.tfsa}
   {@const back = s.next.find((l) => l.item === 'withdrawals_back')}
   {@const limit = s.next.find((l) => l.item === 'limit')}
@@ -189,7 +179,7 @@
           <td class="r proj"><span class="cfp-num is-pencil" class:u={limit?.projected}>{formatAmount(limit?.cents ?? 0)}{limit?.projected ? '*' : ''}</span></td></tr>
         <tr><td>{t('room.row.restored')}</td>{#each s.years as y (y.year)}<td class="r"><Amount cents={y.restored} /></td>{/each}
           <td class="r proj"><span class="cfp-num is-pencil">{formatAmount(back?.cents ?? 0)}</span></td></tr>
-        <tr><td>{t('room.row.contributions')}</td>{#each s.years as y (y.year)}<td class="r"><Amount cents={-y.contributions} /></td>{/each}
+        <tr><td>{t('room.row.contributions')}</td>{#each s.years as y (y.year)}<td class="r">{@render minus(y.contributions)}</td>{/each}
           <td class="r proj"><span class="cfp-num dash">—</span></td></tr>
         <tr><td>{t('room.row.withdrawals')}</td>{#each s.years as y (y.year)}<td class="r"><Amount cents={y.withdrawals} /></td>{/each}
           <td class="r proj"><span class="cfp-num dash">—</span></td></tr>
@@ -204,8 +194,7 @@
 </p>
 
 <style>
-  .head-actions { display: flex; gap: var(--space-2); }
-  .picker { display: flex; gap: var(--space-2); }
+  .update { align-self: flex-start; }
   .pools { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-6); align-items: stretch; }
   .pool { overflow: hidden; display: flex; flex-direction: column; }
   .sheet { overflow: hidden; }

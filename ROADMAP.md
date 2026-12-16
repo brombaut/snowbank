@@ -31,6 +31,8 @@ move items between the other lists as plans change.
 | 11 Dec 2026 | Saved split into cash, invested and debt paid; a month reads the check-in closest to its end |
 | 12 Dec 2026 | Net worth looks back, Savings pace looks forward: Net worth shows the monthly change as stacked bars over a sheet for this year, 1 year, 5 years or all, with investment contributions as their own figure; hovering a month repeats its column of the sheet; money moved counts in the month of the day it moved; average and 3-month average lines; any calendar year can be picked; a new account's first balance counts as saved, with no separate "accounts added" figure; each account's value over the range as a stacked area chart above the accounts sheet; one range picker with a 3 years option; blue and green chart colours; account colours as a grid of 10 colours in 4 shades; Add account opens its row on demand; "Province of residence" |
 | 13 Dec 2026 | Monthly change: credit cards count in Debt paid with loans; the cash row is "Chequing & savings" |
+| 15 Dec 2026 | Savings pace: "Saved in" the year counts every amount split so far, matching the monthly change sheet |
+| 15 Dec 2026 | Contribution room: an Update button on each pool, contributions in plain ink, FHSA room for next year, the TFSA by-year table from two years of history |
 
 **Now**: Alpha in real use. Real net worth data goes in, and feedback is
 fixed as it comes.

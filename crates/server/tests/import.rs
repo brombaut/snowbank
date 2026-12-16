@@ -91,6 +91,11 @@ async fn import_history() {
         ("2025-02-28".into(), 17_400_00, 400_00, 300_00, 100_00, 0),
         ("2025-03-31".into(), 18_600_00, 1_200_00, 300_00, 300_00, 600_00),
     ]);
+    // Savings pace: Saved in 2025 counts what was split in March, like the
+    // sheet (300.00 + 300.00); the average skips March for its unsplit part.
+    let (s, p) = json_call(&app, "GET", "/api/pace?as_of=2025-03-31", None).await;
+    assert_eq!(s, StatusCode::OK, "{p}");
+    assert_eq!((p["saved_this_year"].as_i64(), p["average"].as_i64(), p["average_months"].as_i64()), (Some(600_00), Some(300_00), Some(1)));
 
     // Long layout, the app's record format: April adds to the history.
     let long = "date,account,record,amount,counterpart\n\

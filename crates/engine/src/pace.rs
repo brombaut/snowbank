@@ -138,7 +138,7 @@ pub struct Pace {
     pub average_months: usize,
     /// Of the average, employer contributions per month.
     pub average_employer: Option<Cents>,
-    /// Saved this calendar year, in months with savings data.
+    /// Saved this calendar year: every amount split so far, as in the monthly change sheet.
     pub saved_this_year: Cents,
     /// The assumptions used, and the defaults they start from.
     pub assumptions: Assumptions,
@@ -166,10 +166,11 @@ pub struct Overrides {
 /// `history` is month by month, oldest first, ending at `now`. Months after
 /// `last_check_in` have no savings data yet.
 pub fn pace(history: &[HistoryPoint], last_check_in: Option<NaiveDate>, now: &NetWorth, o: &Overrides) -> Pace {
+    let counted = |p: &HistoryPoint| p.from >= first_date(history) && last_check_in.is_some_and(|d| p.from < d);
     let months: Vec<MonthSaved> = history
         .iter()
         .map(|p| {
-            let has_data = p.recorded && p.unsplit == Cents(0) && p.from >= first_date(history) && last_check_in.is_some_and(|d| p.from < d);
+            let has_data = p.recorded && p.unsplit == Cents(0) && counted(p);
             MonthSaved { to: p.to, saved: has_data.then_some(p.put_in), employer: has_data.then_some(p.employer) }
         })
         .collect();
@@ -183,7 +184,9 @@ pub fn pace(history: &[HistoryPoint], last_check_in: Option<NaiveDate>, now: &Ne
     let average = mean(&|m| m.saved.unwrap_or_default());
     let average_employer = mean(&|m| m.employer.unwrap_or_default());
     let year = now.as_of.year();
-    let saved_this_year = months.iter().filter(|m| m.to.year() == year).filter_map(|m| m.saved).sum();
+    // The year counts every amount split so far, like the monthly change sheet;
+    // the average above skips months with change not split.
+    let saved_this_year = history.iter().filter(|p| p.recorded && p.to.year() == year && counted(p)).map(|p| p.put_in).sum();
 
     let g = guidelines();
     let mix = o.mix.unwrap_or(AssetMix::Balanced);
