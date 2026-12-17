@@ -69,6 +69,7 @@
   // else all), now, then every year up to 10 years, every 5 up to 30, else
   // every 10; always the last.
   const LABEL = 160; // px, the sheet's first column; the chart's left margin matches it
+  const COL = 84; // px, the narrowest a column gets before the chart and sheet scroll sideways
   const cols = $derived.by(() => {
     const pts = pace?.projection ?? [];
     const n = pts.length - 1;
@@ -181,6 +182,8 @@
           <span class="cfp-num step" class:is-neg={d < 0}>{d < 0 ? '−' : '+'}{cell(d)}</span>
         {/if}
       {/snippet}
+      <!-- Chart and sheet scroll sideways together once the columns no longer fit. -->
+      <div class="wide"><div style:min-width="{LABEL + cols.length * COL}px">
       <div class="plot"><Chart {plot} height={320} label={t('pace.projection')} /></div>
       <table class="cfp-sheet cols" style="--label: {LABEL}px">
         <thead>
@@ -199,6 +202,7 @@
           <tr class="total"><td>{t('pace.col.investments')}</td>{#each cols as c (c.label)}<td class="r" class:ahead={c === firstAhead}><span class="cfp-num" class:is-pencil={c.projected}>{cell(c.investments)}</span></td>{/each}</tr>
         </tbody>
       </table>
+      </div></div>
     </section>
 
     <section class="cfp-panel">
@@ -252,6 +256,13 @@
   .notes .cfp-ref { vertical-align: baseline; }
   .split > .cfp-panel:first-child { overflow: hidden; }
   .plot { padding-top: var(--space-4); }
+  .wide { overflow-x: auto; }
+  /* Below 1700px the sheet needs the full width: assumptions move under it, fields in a row. */
+  @media (max-width: 1700px) {
+    .split { grid-template-columns: minmax(0, 1fr); }
+    .fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); align-items: start; gap: var(--space-4) var(--space-6); }
+    .fields .notes { grid-column: 1 / -1; }
+  }
   .cols { table-layout: fixed; }
   .cols .label { width: var(--label); box-sizing: border-box; }
   .cols td, .cols th { padding-left: var(--space-2); padding-right: var(--space-2); }
