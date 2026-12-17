@@ -12,13 +12,14 @@
 
   // Hash routes: #/, #/check-in, #/room, #/pace, #/accounts, #/import
   const pages = [
+    // Views first; below the rule, the pages where data goes in.
     { path: '', label: 'nav.net_worth', page: NetWorth },
-    { path: 'check-in', label: 'nav.check_in', page: CheckIn },
-    { path: 'room', label: 'nav.room', page: Room },
     { path: 'pace', label: 'nav.pace', page: SavingsPace },
+    { path: 'room', label: 'nav.room', page: Room },
+    { path: 'check-in', label: 'nav.check_in', page: CheckIn, entry: true },
     { path: 'accounts', label: 'nav.accounts', page: Accounts },
     { path: 'import', label: 'nav.import', page: Import },
-  ] satisfies { path: string; label: Key; page: unknown }[];
+  ] satisfies { path: string; label: Key; page: unknown; entry?: boolean }[];
 
   let hash = $state(location.hash);
   const current = $derived(pages.find((p) => `#/${p.path}` === hash || (!p.path && !hash)) ?? pages[0]);
@@ -46,6 +47,7 @@
     <nav class="cfp-side">
       <div class="cfp-mark"><Logo /> Snowbank</div>
       {#each pages as p (p.path)}
+        {#if p.entry}<hr class="rule" />{/if}
         <a class="cfp-nav" class:on={p === current} href={`#/${p.path}`} aria-current={p === current ? 'page' : undefined}>
           {t(p.label)}
         </a>
@@ -72,6 +74,7 @@
 {/if}
 
 <style>
+  .rule { border: 0; border-top: 1px solid rgb(255 255 255 / 0.16); margin: var(--space-3) var(--space-4); }
   .folder {
     font-family: var(--font-mono);
     overflow-wrap: anywhere;
