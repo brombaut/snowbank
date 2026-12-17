@@ -138,15 +138,16 @@ async fn alpha_done_when() {
     let c = get(&app, "/api/change?from=2026-02-28&to=2026-04-30").await;
     assert_eq!((n(&c["change"]), n(&c["put_in"]), n(&c["growth"]), n(&c["unsplit"]), n(&c["employer"])), (5_800_00, 5_500_00, 300_00, 0, 1_000_00));
 
-    // Savings pace on 30 Apr 2026, last 12 months (May 2025 to Apr 2026):
-    //   May 2025 to Jan 2026: 9 months x 1,000 (500 chequing + 500 TFSA) = 9,000
-    //   Feb 2026: 1,000 + 3,000 RRSP = 4,000; Mar 4,300; Apr 1,200
-    //   18,500 / 12 = 1,541.67; employer 1,000 / 12 = 83.33
-    //   Saved in 2026: 1,000 + 4,000 + 4,300 + 1,200 = 10,500.00
+    // Savings pace on 30 Apr 2026 counts investment contributions only (no
+    // chequing), last 12 months (May 2025 to Apr 2026):
+    //   May 2025 to Jan 2026: 9 months x 500 TFSA = 4,500
+    //   Feb 2026: 500 + 3,000 RRSP = 3,500; Mar -2,000 + 4,000 + 2,000 = 4,000; Apr 1,500
+    //   13,500 / 12 = 1,125.00; employer 1,000 / 12 = 83.33
+    //   Invested in 2026: 500 + 3,500 + 4,000 + 1,500 = 9,500.00
     let p = get(&app, "/api/pace?as_of=2026-04-30").await;
-    assert_eq!((n(&p["average"]), p["average_months"].as_i64(), n(&p["average_employer"]), n(&p["saved_this_year"])), (1_541_67, Some(12), 83_33, 10_500_00));
-    // Born 1990: the projection runs to age 65, in 2055.
-    assert_eq!((p["age_at_end"].as_i64(), p["projection"].as_array().unwrap().last().unwrap()["date"].as_str().map(|d| &d[..4])), (Some(65), Some("2055")));
+    assert_eq!((n(&p["average"]), p["average_months"].as_i64(), n(&p["average_employer"])), (1_125_00, Some(12), 83_33));
+    // Five years by default: born 1990, age 41 in 2031.
+    assert_eq!((p["age_at_end"].as_i64(), p["projection"].as_array().unwrap().last().unwrap()["date"].as_str().map(|d| &d[..4])), (Some(41), Some("2031")));
 
     // TFSA room on 30 Apr 2026: 10,000 on 1 Jan; contributions 500 (Jan) + 500 (Feb)
     // + 1,500 (new bank) = 2,500; the 5,000 direct transfer uses none; 7,500.00 available.
@@ -177,6 +178,15 @@ async fn alpha_done_when() {
     let room = get(&app, "/api/room?as_of=2026-04-30").await;
     let next: Vec<_> = room["rrsp"]["next"].as_array().unwrap().iter().map(|l| (l["item"].as_str().unwrap(), n(&l["cents"]))).collect();
     assert_eq!(next, vec![("allowance", 2_000_00), ("new_room", 18_000_00), ("room_next", 37_000_00)]);
+    // Room runway at 3,000 a month from 30 Apr 2026: 7,500 TFSA + 19,000 RRSP =
+    // 26,500 unused; new room each year 7,500 TFSA + 18,000 RRSP = 25,500.
+    //   May to Dec: 8 x 3,000 = 24,000 -> 2,500 left
+    //   1 Jan 2027: + 25,500 + 2,000 TFSA withdrawn = 30,000; Jan to Oct uses it all; short in Nov
+    // At 2,000 a month (24,000 a year) new room keeps up.
+    let p = get(&app, "/api/pace?as_of=2026-04-30&monthly_savings=300000").await;
+    assert_eq!((n(&p["runway"]["available"]), n(&p["runway"]["yearly"]), p["runway"]["runs_out"].as_str()), (26_500_00, 25_500_00, Some("2027-11-01")));
+    let p = get(&app, "/api/pace?as_of=2026-04-30&monthly_savings=200000").await;
+    assert!(p["runway"]["runs_out"].is_null());
     assert_eq!(get(&app, "/api/room?as_of=2027-02-15").await["rrsp"]["year"].as_i64(), Some(2026));
     let r2 = &get(&app, "/api/room?as_of=2027-03-15").await["rrsp"];
     assert_eq!((r2["year"].as_i64(), n(&r2["room"]), n(&r2["available"])), (Some(2027), 37_000_00, 37_000_00));

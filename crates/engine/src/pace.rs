@@ -1,4 +1,4 @@
-//! Savings pace: savings measured from balances, and where that pace leads.
+//! Savings pace: investment contributions measured from check-ins, and where that pace leads.
 
 use crate::{AccountKind, Cents, HistoryPoint, NetWorth};
 use chrono::{Datelike, NaiveDate};
@@ -82,8 +82,8 @@ impl AssetMix {
 
 /// Default fees, in percent a year. Snowbank's default, not from the guidelines.
 pub const DEFAULT_FEES_PCT: Decimal = Decimal::from_parts(50, 0, 0, false, 2);
-/// Default projection length when no birth year is known.
-pub const DEFAULT_YEARS: u32 = 25;
+/// Default projection length.
+pub const DEFAULT_YEARS: u32 = 5;
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct Assumptions {
@@ -109,45 +109,56 @@ pub struct SavedAssumptions {
     #[schema(value_type = Option<String>)]
     pub inflation_pct: Option<Decimal>,
     pub monthly_savings: Option<Cents>,
+    /// Years to project, 1 to 60.
+    pub years: Option<u32>,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
-pub struct MonthSaved {
+pub struct MonthInvested {
     pub to: NaiveDate,
-    /// Savings that month: change in net worth less market growth and property
-    /// revaluation. Null when part of the change isn't split (imported history
-    /// without money in/out) or nothing was recorded yet.
-    pub saved: Option<Cents>,
-    /// Of which, employer contributions. Null when `saved` is.
+    /// Investment contributions that month: money moved in less money moved out
+    /// of the accounts that track movements (as the Net worth page counts them).
+    /// Cash and debt paid aren't counted. Null when part of the change isn't
+    /// split (imported history without money in/out) or nothing was recorded yet.
+    pub invested: Option<Cents>,
+    /// Of which, employer contributions. Null when `invested` is.
     pub employer: Option<Cents>,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct ProjectionPoint {
     pub date: NaiveDate,
-    /// Net worth in today's dollars, pre-tax.
-    pub net_worth: Cents,
+    /// Investments (the accounts that track movements, less property) in
+    /// today's dollars, pre-tax.
+    pub investments: Cents,
+    /// Of which, put in: today's investments plus the monthly contributions
+    /// since. The rest is growth.
+    pub put_in: Cents,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct Pace {
-    pub months: Vec<MonthSaved>,
-    /// Average saved per month over the last 12 months with savings data.
+    pub months: Vec<MonthInvested>,
+    /// Average invested per month over the last 12 months with data.
     pub average: Option<Cents>,
     /// How many months the average uses (up to 12).
     pub average_months: usize,
     /// Of the average, employer contributions per month.
     pub average_employer: Option<Cents>,
-    /// Saved this calendar year: every amount split so far, as in the monthly change sheet.
-    pub saved_this_year: Cents,
     /// The assumptions used, and the defaults they start from.
     pub assumptions: Assumptions,
     pub defaults: Assumptions,
     pub guidelines: Guidelines,
-    /// Net worth now, then once a year.
+    /// Investments now, then once a year.
     pub projection: Vec<ProjectionPoint>,
+    /// Investments at each year end before today, oldest first, as recorded.
+    pub past: Vec<ProjectionPoint>,
+    /// Returns earned on the investments, from the recorded months.
+    pub returns: Returns,
     /// The user's age at the end of the projection, when the birth year is known.
     pub age_at_end: Option<i32>,
+    /// When registered room runs out at the monthly amount; null with no room set up.
+    pub runway: Option<crate::room::Runway>,
 }
 
 /// Overrides for the defaults; anything left out uses the default.
@@ -159,34 +170,33 @@ pub struct Overrides {
     pub inflation_pct: Option<Decimal>,
     pub monthly_savings: Option<Cents>,
     pub years: Option<u32>,
-    /// With a birth year, the projection runs to age 65 by default.
+    /// For the age at the end.
     pub birth_year: Option<i32>,
 }
 
 /// `history` is month by month, oldest first, ending at `now`. Months after
 /// `last_check_in` have no savings data yet.
-pub fn pace(history: &[HistoryPoint], last_check_in: Option<NaiveDate>, now: &NetWorth, o: &Overrides) -> Pace {
+/// `past` is from `past()` over month ends from the first check-in to today.
+pub fn pace(history: &[HistoryPoint], last_check_in: Option<NaiveDate>, now: &NetWorth, past: Vec<ProjectionPoint>, o: &Overrides) -> Pace {
     let counted = |p: &HistoryPoint| p.from >= first_date(history) && last_check_in.is_some_and(|d| p.from < d);
-    let months: Vec<MonthSaved> = history
+    let tracked: Vec<i64> = now.accounts.iter().filter(|l| l.account.kind.tracks_movements()).map(|l| l.account.id).collect();
+    let invested = |p: &HistoryPoint| p.accounts.iter().filter(|v| tracked.contains(&v.account_id)).filter_map(|v| v.put_in).sum::<Cents>();
+    let months: Vec<MonthInvested> = history
         .iter()
         .map(|p| {
             let has_data = p.recorded && p.unsplit == Cents(0) && counted(p);
-            MonthSaved { to: p.to, saved: has_data.then_some(p.put_in), employer: has_data.then_some(p.employer) }
+            MonthInvested { to: p.to, invested: has_data.then(|| invested(p)), employer: has_data.then_some(p.employer) }
         })
         .collect();
-    let known: Vec<&MonthSaved> = months.iter().rev().filter(|m| m.saved.is_some()).take(12).collect();
-    let mean = |f: &dyn Fn(&MonthSaved) -> Cents| {
+    let known: Vec<&MonthInvested> = months.iter().rev().filter(|m| m.invested.is_some()).take(12).collect();
+    let mean = |f: &dyn Fn(&MonthInvested) -> Cents| {
         (!known.is_empty()).then(|| {
             let sum = Decimal::from(known.iter().map(|m| f(m).0).sum::<i64>());
             Cents((sum / Decimal::from(known.len())).round().to_i64().expect("fits"))
         })
     };
-    let average = mean(&|m| m.saved.unwrap_or_default());
+    let average = mean(&|m| m.invested.unwrap_or_default());
     let average_employer = mean(&|m| m.employer.unwrap_or_default());
-    let year = now.as_of.year();
-    // The year counts every amount split so far, like the monthly change sheet;
-    // the average above skips months with change not split.
-    let saved_this_year = history.iter().filter(|p| p.recorded && p.to.year() == year && counted(p)).map(|p| p.put_in).sum();
 
     let g = guidelines();
     let mix = o.mix.unwrap_or(AssetMix::Balanced);
@@ -196,7 +206,7 @@ pub fn pace(history: &[HistoryPoint], last_check_in: Option<NaiveDate>, now: &Ne
         fees_pct: DEFAULT_FEES_PCT,
         inflation_pct: g.inflation,
         monthly_savings: average.unwrap_or(Cents(0)),
-        years: o.birth_year.map_or(DEFAULT_YEARS, |b| (65 - (now.as_of.year() - b)).clamp(1, 60) as u32),
+        years: DEFAULT_YEARS,
     };
     let a = Assumptions {
         mix,
@@ -206,10 +216,13 @@ pub fn pace(history: &[HistoryPoint], last_check_in: Option<NaiveDate>, now: &Ne
         monthly_savings: o.monthly_savings.unwrap_or(defaults.monthly_savings),
         years: o.years.unwrap_or(defaults.years),
     };
-    let projection = project(now, &a);
+    let returns = returns(&past);
+    let today = past.last().filter(|p| p.date == now.as_of);
+    let projection = project(now, today.map(|p| p.put_in), &a);
+    let past: Vec<ProjectionPoint> = past.iter().filter(|p| p.date.month() == 12 && p.date.day() == 31 && p.date < now.as_of).cloned().collect();
     let age_at_end = o.birth_year.zip(projection.last()).map(|(b, p)| p.date.year() - b);
     let average_months = known.len();
-    Pace { months, average, average_months, average_employer, saved_this_year, assumptions: a, defaults, guidelines: g, projection, age_at_end }
+    Pace { months, average, average_months, average_employer, assumptions: a, defaults, guidelines: g, projection, past, returns, age_at_end, runway: None }
 }
 
 /// The first month with a recorded balance starts the savings data; the month
@@ -219,8 +232,8 @@ fn first_date(history: &[HistoryPoint]) -> NaiveDate {
 }
 
 /// Investments grow at the real return after fees and receive the monthly
-/// savings; cash, property and debts stay level in today's dollars.
-fn project(now: &NetWorth, a: &Assumptions) -> Vec<ProjectionPoint> {
+/// contributions.
+fn project(now: &NetWorth, put_in_now: Option<Cents>, a: &Assumptions) -> Vec<ProjectionPoint> {
     let hundred = Decimal::ONE_HUNDRED;
     let real_annual = (Decimal::ONE + (a.return_pct - a.fees_pct) / hundred) / (Decimal::ONE + a.inflation_pct / hundred) - Decimal::ONE;
     let monthly_rate = (Decimal::ONE + real_annual).powd(Decimal::ONE / Decimal::from(12)) - Decimal::ONE;
@@ -231,18 +244,95 @@ fn project(now: &NetWorth, a: &Assumptions) -> Vec<ProjectionPoint> {
         .filter(|l| l.account.kind.tracks_movements() && l.account.kind != AccountKind::Property)
         .filter_map(|l| l.counted.as_ref().map(|f| f.cents.0))
         .sum();
-    let other = Decimal::from(now.net_worth.cents.0 - invested);
     let mut value = Decimal::from(invested);
+    let mut put_in = put_in_now.unwrap_or(Cents(invested));
     let saving = Decimal::from(a.monthly_savings.0);
 
-    let mut out = vec![ProjectionPoint { date: now.as_of, net_worth: now.net_worth.cents }];
+    let mut out = vec![ProjectionPoint { date: now.as_of, investments: Cents(invested), put_in }];
     for year in 1..=a.years {
         for _ in 0..12 {
             value = value * (Decimal::ONE + monthly_rate) + saving;
         }
+        put_in = Cents(put_in.0 + a.monthly_savings.0 * 12);
         let date = now.as_of.with_year(now.as_of.year() + year as i32).unwrap_or(now.as_of);
-        let total = (value + other).round().to_i64().unwrap_or(i64::MAX);
-        out.push(ProjectionPoint { date, net_worth: Cents(total) });
+        out.push(ProjectionPoint { date, investments: Cents(value.round().to_i64().unwrap_or(i64::MAX)), put_in });
     }
     out
+}
+
+/// Investments at the first check-in (`opening`), then at each end of
+/// `history`, which starts there. Put in: the investments at the first
+/// check-in plus contributions since; the rest, including change that can't
+/// be split, is growth.
+pub fn past(history: &[HistoryPoint], opening: &NetWorth) -> Vec<ProjectionPoint> {
+    let investment = |l: &crate::AccountLine| l.account.kind.tracks_movements() && l.account.kind != AccountKind::Property;
+    let ids: Vec<i64> = opening.accounts.iter().filter(|l| investment(l)).map(|l| l.account.id).collect();
+    let mut put_in: Cents = opening.accounts.iter().filter(|l| investment(l)).filter_map(|l| l.counted.as_ref().map(|f| f.cents)).sum();
+    let first = ProjectionPoint { date: opening.as_of, investments: put_in, put_in };
+    std::iter::once(first)
+        .chain(history.iter().map(|p| {
+            let mine = p.accounts.iter().filter(|v| ids.contains(&v.account_id));
+            put_in = put_in + mine.clone().filter_map(|v| v.put_in).sum();
+            ProjectionPoint { date: p.to, investments: mine.map(|v| v.value).sum(), put_in }
+        }))
+        .collect()
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct YearReturn {
+    pub year: i32,
+    /// Percent, after fees, before inflation. The first and the current year
+    /// cover only their recorded months.
+    #[schema(value_type = String)]
+    pub pct: Decimal,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct Returns {
+    pub years: Vec<YearReturn>,
+    /// Percent a year over every recorded month; null under 12 months.
+    #[schema(value_type = Option<String>)]
+    pub annual_pct: Option<Decimal>,
+    /// The first recorded month.
+    pub since: Option<NaiveDate>,
+    /// Percent a year over the last 5 years; null with less recorded.
+    #[schema(value_type = Option<String>)]
+    pub five_year_pct: Option<Decimal>,
+}
+
+/// Time-weighted returns from consecutive points of `past()`. Each period's
+/// return is its growth over the investments at its start plus half its
+/// contributions (modified Dietz); periods chain within a year and overall.
+/// Periods with nothing invested are skipped.
+pub fn returns(points: &[ProjectionPoint]) -> Returns {
+    let mut by_year: Vec<(i32, Decimal)> = vec![];
+    let mut all = Decimal::ONE;
+    let mut since = None;
+    let mut days = 0i64;
+    let five_from = points.last().and_then(|p| p.date.with_year(p.date.year() - 5));
+    let (mut five, mut five_days) = (Decimal::ONE, 0i64);
+    for w in points.windows(2) {
+        let (a, b) = (&w[0], &w[1]);
+        let put = Decimal::from((b.put_in - a.put_in).0);
+        let base = Decimal::from(a.investments.0) + put / Decimal::TWO;
+        if base <= Decimal::ZERO {
+            continue;
+        }
+        let r = Decimal::ONE + (Decimal::from((b.investments - a.investments).0) - put) / base;
+        since.get_or_insert(a.date);
+        days += (b.date - a.date).num_days();
+        all *= r;
+        if five_from.is_some_and(|f| a.date >= f) {
+            five *= r;
+            five_days += (b.date - a.date).num_days();
+        }
+        match by_year.last_mut() {
+            Some((y, g)) if *y == b.date.year() => *g *= r,
+            _ => by_year.push((b.date.year(), r)),
+        }
+    }
+    let pct = |g: Decimal| ((g - Decimal::ONE) * Decimal::ONE_HUNDRED).round_dp(1);
+    let annual_pct = (days >= 365 && all > Decimal::ZERO).then(|| pct(all.powd(Decimal::from(365) / Decimal::from(days))));
+    let five_year_pct = (since.zip(five_from).is_some_and(|(s, f)| s <= f) && five > Decimal::ZERO).then(|| pct(five.powd(Decimal::from(365) / Decimal::from(five_days))));
+    Returns { years: by_year.into_iter().map(|(year, g)| YearReturn { year, pct: pct(g) }).collect(), annual_pct, since, five_year_pct }
 }

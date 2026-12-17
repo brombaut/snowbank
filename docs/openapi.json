@@ -847,7 +847,7 @@
           {
             "name": "years",
             "in": "query",
-            "description": "Years to project, 1 to 60. Defaults to age 65 with a birth year in the profile, else 25.",
+            "description": "Years to project, 1 to 60. Defaults to 5.",
             "required": false,
             "schema": {
               "type": [
@@ -2180,7 +2180,7 @@
           }
         }
       },
-      "MonthSaved": {
+      "MonthInvested": {
         "type": "object",
         "required": [
           "to"
@@ -2190,18 +2190,18 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Cents",
-                "description": "Of which, employer contributions. Null when `saved` is."
+                "description": "Of which, employer contributions. Null when `invested` is."
               },
               {
                 "type": "null"
               }
             ]
           },
-          "saved": {
+          "invested": {
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Cents",
-                "description": "Savings that month: change in net worth less market growth and property\nrevaluation. Null when part of the change isn't split (imported history\nwithout money in/out) or nothing was recorded yet."
+                "description": "Investment contributions that month: money moved in less money moved out\nof the accounts that track movements (as the Net worth page counts them).\nCash and debt paid aren't counted. Null when part of the change isn't\nsplit (imported history without money in/out) or nothing was recorded yet."
               },
               {
                 "type": "null"
@@ -2403,11 +2403,12 @@
         "required": [
           "months",
           "average_months",
-          "saved_this_year",
           "assumptions",
           "defaults",
           "guidelines",
-          "projection"
+          "projection",
+          "past",
+          "returns"
         ],
         "properties": {
           "age_at_end": {
@@ -2426,7 +2427,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Cents",
-                "description": "Average saved per month over the last 12 months with savings data."
+                "description": "Average invested per month over the last 12 months with data."
               },
               {
                 "type": "null"
@@ -2458,19 +2459,37 @@
           "months": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/MonthSaved"
+              "$ref": "#/components/schemas/MonthInvested"
             }
+          },
+          "past": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProjectionPoint"
+            },
+            "description": "Investments at each year end before today, oldest first, as recorded."
           },
           "projection": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/ProjectionPoint"
             },
-            "description": "Net worth now, then once a year."
+            "description": "Investments now, then once a year."
           },
-          "saved_this_year": {
-            "$ref": "#/components/schemas/Cents",
-            "description": "Saved this calendar year: every amount split so far, as in the monthly change sheet."
+          "returns": {
+            "$ref": "#/components/schemas/Returns",
+            "description": "Returns earned on the investments, from the recorded months."
+          },
+          "runway": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Runway",
+                "description": "When registered room runs out at the monthly amount; null with no room set up."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -2584,16 +2603,21 @@
         "type": "object",
         "required": [
           "date",
-          "net_worth"
+          "investments",
+          "put_in"
         ],
         "properties": {
           "date": {
             "type": "string",
             "format": "date"
           },
-          "net_worth": {
+          "investments": {
             "$ref": "#/components/schemas/Cents",
-            "description": "Net worth in today's dollars, pre-tax."
+            "description": "Investments (the accounts that track movements, less property) in\ntoday's dollars, pre-tax."
+          },
+          "put_in": {
+            "$ref": "#/components/schemas/Cents",
+            "description": "Of which, put in: today's investments plus the monthly contributions\nsince. The rest is growth."
           }
         }
       },
@@ -2602,6 +2626,42 @@
         "enum": [
           "recorded"
         ]
+      },
+      "Returns": {
+        "type": "object",
+        "required": [
+          "years"
+        ],
+        "properties": {
+          "annual_pct": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Percent a year over every recorded month; null under 12 months."
+          },
+          "five_year_pct": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Percent a year over the last 5 years; null with less recorded."
+          },
+          "since": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "The first recorded month."
+          },
+          "years": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/YearReturn"
+            }
+          }
+        }
       },
       "RoomEffect": {
         "type": "object",
@@ -2778,6 +2838,32 @@
           "over"
         ]
       },
+      "Runway": {
+        "type": "object",
+        "description": "When registered room runs out if every monthly contribution goes into\nTFSA, RRSP and FHSA accounts (only the pools with a starting point).",
+        "required": [
+          "available",
+          "yearly"
+        ],
+        "properties": {
+          "available": {
+            "$ref": "#/components/schemas/Cents",
+            "description": "Unused room today, all pools."
+          },
+          "runs_out": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "The month room runs out; null when new room keeps up within 60 years."
+          },
+          "yearly": {
+            "$ref": "#/components/schemas/Cents",
+            "description": "New room each year: the next TFSA limit, the RRSP's latest new room,\nFHSA's annual limit while lifetime room is left."
+          }
+        }
+      },
       "SavedAssumptions": {
         "type": "object",
         "description": "The assumptions the user edited, kept in the data folder. Null means the default.",
@@ -2820,6 +2906,15 @@
               "null"
             ],
             "description": "Percent a year, before fees."
+          },
+          "years": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Years to project, 1 to 60.",
+            "minimum": 0
           }
         }
       },
@@ -2948,6 +3043,23 @@
               "type": "string"
             },
             "description": "Problems the user should know about, such as a synced data folder."
+          }
+        }
+      },
+      "YearReturn": {
+        "type": "object",
+        "required": [
+          "year",
+          "pct"
+        ],
+        "properties": {
+          "pct": {
+            "type": "string",
+            "description": "Percent, after fees, before inflation. The first and the current year\ncover only their recorded months."
+          },
+          "year": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       },

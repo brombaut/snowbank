@@ -1,4 +1,4 @@
-The net worth overview looks back: what you have, and month by month where the change came from. Savings pace looks forward.
+The net worth overview looks back: what you have, and month by month where the change came from. Investing pace looks forward.
 
 - Range controls in the page head: one select: every calendar year with data (the current year is the default), then a Last group of 1 year, 3 years, 5 years and All. They set every figure below except the headline net worth. For a range that ends before today, the accounts sheet shows balances at the range's last month end, headed "Balance · Dec 2025".
 - The headline is the only `figure-xl` on the screen, in whole dollars. Beside it, the change and the investment contributions over the range, each with its months as a caption.

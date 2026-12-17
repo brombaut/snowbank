@@ -28,7 +28,7 @@ worth, change, savings, room, payoff dates) is calculated from it on
 request. The schema is a documented contract: the migrations in
 [`crates/storage/migrations/`](../crates/storage/migrations/) create it,
 with a comment on every table and column. Its format version is SQLite's
-`user_version` (currently 12).
+`user_version` (currently 13).
 
 | Table | One row per |
 |---|---|
@@ -42,7 +42,7 @@ with a comment on every table and column. Its format version is SQLite's
 | `room_starts` | Contribution room starting point for a pool: room on 1 January of a year |
 | `earned_income` | Earned income by calendar year, for new RRSP room the next January |
 | `loan_details` | A loan's rate, payment, frequency and compounding |
-| `pace_assumptions` | Savings pace assumptions the user edited (one row; empty means the default) |
+| `pace_assumptions` | Investing pace assumptions the user edited, including how many years the projection runs (one row; empty means the default) |
 
 - Amounts are integer cents. Liabilities are the amount owed, as a positive number.
 - Dates are `YYYY-MM-DD` text.

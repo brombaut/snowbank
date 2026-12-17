@@ -34,6 +34,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0010_colour_grid.sql"),
     include_str!("../migrations/0011_drop_room_source.sql"),
     include_str!("../migrations/0012_earned_income.sql"),
+    include_str!("../migrations/0013_pace_years.sql"),
 ];
 
 pub struct Store {
@@ -210,7 +211,7 @@ impl Store {
 
     pub fn pace_assumptions(&self) -> Result<SavedAssumptions> {
         self.conn.query_row(
-            "SELECT mix, return_pct, fees_pct, inflation_pct, monthly_savings_cents FROM pace_assumptions WHERE id = 1",
+            "SELECT mix, return_pct, fees_pct, inflation_pct, monthly_savings_cents, years FROM pace_assumptions WHERE id = 1",
             [],
             |r| {
                 let mix: Option<String> = r.get(0)?;
@@ -222,6 +223,7 @@ impl Store {
                     fees_pct: pct(2)?,
                     inflation_pct: pct(3)?,
                     monthly_savings: r.get::<_, Option<i64>>(4)?.map(Cents),
+                    years: r.get(5)?,
                 })
             },
         )
@@ -230,13 +232,14 @@ impl Store {
     pub fn set_pace_assumptions(&self, a: &SavedAssumptions) -> Result<()> {
         self.daily_backup()?;
         self.conn.execute(
-            "UPDATE pace_assumptions SET mix = ?1, return_pct = ?2, fees_pct = ?3, inflation_pct = ?4, monthly_savings_cents = ?5 WHERE id = 1",
+            "UPDATE pace_assumptions SET mix = ?1, return_pct = ?2, fees_pct = ?3, inflation_pct = ?4, monthly_savings_cents = ?5, years = ?6 WHERE id = 1",
             params![
                 a.mix.map(|m| m.as_str()),
                 a.return_pct.map(|d| d.to_string()),
                 a.fees_pct.map(|d| d.to_string()),
                 a.inflation_pct.map(|d| d.to_string()),
-                a.monthly_savings.map(|c| c.0)
+                a.monthly_savings.map(|c| c.0),
+                a.years
             ],
         )?;
         Ok(())

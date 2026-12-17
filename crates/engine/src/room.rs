@@ -539,3 +539,56 @@ pub fn room(accounts: &[Account], check_ins: &[CheckIn], starts: &[RoomStart], p
         contributions: contributions(accounts, check_ins),
     }
 }
+
+/// When registered room runs out if every monthly contribution goes into
+/// TFSA, RRSP and FHSA accounts (only the pools with a starting point).
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct Runway {
+    /// Unused room today, all pools.
+    pub available: Cents,
+    /// New room each year: the next TFSA limit, the RRSP's latest new room,
+    /// FHSA's annual limit while lifetime room is left.
+    pub yearly: Cents,
+    /// The month room runs out; null when new room keeps up within 60 years.
+    pub runs_out: Option<NaiveDate>,
+}
+
+// ponytail: all new room lands on 1 January and stays level in today's
+// dollars; per-pool timing (RRSP's 60 days, FHSA's 15-year limit) if needed.
+pub fn runway(report: &RoomReport, monthly: Cents) -> Option<Runway> {
+    let pools: Vec<&Statement> = [&report.tfsa, &report.rrsp, &report.fhsa].into_iter().flatten().collect();
+    if pools.is_empty() {
+        return None;
+    }
+    let next = |s: &Statement, item: &str| s.next.iter().find(|l| l.item == item).map_or(Cents(0), |l| l.cents);
+    let tfsa = report.tfsa.as_ref().map_or(0, |s| next(s, "limit").0);
+    // TFSA withdrawals come back once, next January.
+    let mut back = report.tfsa.as_ref().map_or(0, |s| next(s, "withdrawals_back").0);
+    let rrsp = report.rrsp.as_ref().map_or(0, |s| {
+        let n = next(s, "new_room").0;
+        if n > 0 { n } else { s.years.iter().rev().map(|y| y.limit.cents.0).find(|c| *c > 0).unwrap_or(0) }
+    });
+    let fhsa_annual = limits().fhsa.annual * 100;
+    let mut fhsa_left = report.fhsa.as_ref().map_or(0, |s| next(s, "lifetime_left").0);
+    let available: i64 = pools.iter().map(|s| s.available.0.max(0)).sum();
+    let yearly = tfsa + rrsp + fhsa_left.min(fhsa_annual);
+    let mut room = available;
+    let mut month = report.as_of.with_day(1).expect("day 1");
+    let mut runs_out = None;
+    if monthly.0 > 0 {
+        for _ in 0..720 {
+            month = month + chrono::Months::new(1);
+            if month.month() == 1 {
+                let f = fhsa_left.min(fhsa_annual);
+                fhsa_left -= f;
+                room += tfsa + rrsp + f + std::mem::take(&mut back);
+            }
+            room -= monthly.0;
+            if room < 0 {
+                runs_out = Some(month);
+                break;
+            }
+        }
+    }
+    Some(Runway { available: Cents(available), yearly: Cents(yearly), runs_out })
+}

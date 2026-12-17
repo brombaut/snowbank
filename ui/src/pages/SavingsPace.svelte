@@ -2,36 +2,42 @@
   import * as Plot from '@observablehq/plot';
   import { getPace, getPaceAssumptions, putPaceAssumptions, type AssetMix, type Pace } from '../api';
   import { data } from '../data.svelte';
-  import { formatDayMonth, formatHeadline, formatWhole, t } from '../i18n';
+  import { formatAxis, formatHeadline, formatMonthYear, formatWhole, t } from '../i18n';
   import { centsToInput, parseCents } from '../money';
-  import Amount from '../lib/Amount.svelte';
-  import Chart from '../lib/Chart.svelte';
+    import Chart from '../lib/Chart.svelte';
   import { base, grid, token } from '../lib/chartStyle';
 
   // Edited assumptions, kept in the data folder; blank means the default.
   let loaded = $state(false);
   let lastSaved = '';
   let mix = $state<AssetMix>('balanced');
-  let ret = $state('');
+  let retPct = $state('');
   let fees = $state('');
   let inflation = $state('');
   let monthly = $state('');
+  // Projection length, typed as an age when the birth year is known, else years.
+  let span = $state('');
+  const year = new Date().getFullYear();
+  const born = data.profile?.birth_year ?? null;
+  const ageNow = born != null ? year - born : null;
   let pace = $state<Pace | null>(null);
   let problem = $state('');
 
   getPaceAssumptions().then((a) => {
-    [mix, ret, fees, inflation] = [a.mix ?? 'balanced', a.return_pct ?? '', a.fees_pct ?? '', a.inflation_pct ?? ''];
+    [mix, retPct, fees, inflation] = [a.mix ?? 'balanced', a.return_pct ?? '', a.fees_pct ?? '', a.inflation_pct ?? ''];
     monthly = a.monthly_savings != null ? centsToInput(a.monthly_savings) : '';
+    span = a.years != null ? String(a.years + (ageNow ?? 0)) : '';
     lastSaved = JSON.stringify(current());
     loaded = true;
   });
 
   const current = () => ({
     mix: mix === 'balanced' ? null : mix,
-    return_pct: ret.trim() || null,
+    return_pct: retPct.trim() || null,
     fees_pct: fees.trim() || null,
     inflation_pct: inflation.trim() || null,
     monthly_savings: monthly.trim() ? parseCents(monthly) : null,
+    years: span.trim() ? Number(span) - (ageNow ?? 0) : null,
   });
 
   // Save what changed, then show the pace with it.
@@ -55,42 +61,61 @@
     return () => clearTimeout(timer);
   });
 
-  const reset = () => ([ret, fees, inflation, monthly] = ['', '', '', '']);
-  const year = new Date().getFullYear();
-  const lastCheckIn = $derived(data.checkIns.at(-1)?.date);
+  const reset = () => ([retPct, fees, inflation, monthly, span] = ['', '', '', '', '']);
+  // The year's range, as on Net worth: January to the last month with a change.
+  const yearReturn = $derived(pace?.returns.years.find((r) => r.year === year));
   const end = $derived(pace?.projection.at(-1));
-  const endLabel = $derived(
-    end ? (pace?.age_at_end != null ? t('pace.end_age', { age: pace.age_at_end, amount: formatHeadline(end.net_worth) }) : t('pace.end', { year: end.date.slice(0, 4), amount: formatHeadline(end.net_worth) })) : '',
-  );
+  // Columns: past year ends (the last 5 for a projection of 5 years or less,
+  // else all), now, then every year up to 10 years, every 5 up to 30, else
+  // every 10; always the last.
+  const LABEL = 160; // px, the sheet's first column; the chart's left margin matches it
+  const cols = $derived.by(() => {
+    const pts = pace?.projection ?? [];
+    const n = pts.length - 1;
+    const step = n <= 10 ? 1 : n <= 30 ? 5 : 10;
+    const past = (pace?.past ?? []).slice(n <= 5 ? -5 : 0).map((p) => ({ ...p, projected: false }));
+    const ahead = pts.filter((_, i) => i % step === 0 || i === n).map((p, i) => ({ ...p, projected: i > 0 }));
+    return [...past, ...ahead].map((p) => ({ ...p, label: p.date.slice(0, 4), growth: p.investments - p.put_in }));
+  });
 
-  /** Axis labels with $: "$500k", "$2.0M". */
-  const money = (cents: number) => {
-    const d = cents / 100;
-    return Math.abs(d) >= 1_000_000 ? `$${(d / 1_000_000).toFixed(1)}M` : `$${Math.round(d / 1000)}k`;
+  const firstAhead = $derived(cols.find((c) => c.projected));
+
+  // Amounts in thousands once any reaches a million, so the columns stay narrow.
+  const inK = $derived(cols.some((c) => c.investments >= 100_000_000));
+  const cell = (cents: number) => (inK ? `${formatWhole(Math.round(cents / 100_000) * 100)}k` : formatWhole(cents));
+
+  /** "+7.8%" */
+  const pct = (v: number) => `${v < 0 ? '−' : '+'}${Math.abs(v).toFixed(1)}%`;
+  /** A column's return: the year's recorded return, or the assumed one ahead. */
+  const ret = (c: (typeof cols)[number]) => {
+    // Ahead: the rate the bars grow at, after fees and inflation (today's dollars).
+    if (c.projected) return pace ? (100 * (1 + (Number(pace.assumptions.return_pct) - Number(pace.assumptions.fees_pct)) / 100)) / (1 + Number(pace.assumptions.inflation_pct) / 100) - 100 : null;
+    const y = pace?.returns.years.find((r) => String(r.year) === c.label);
+    return y ? Number(y.pct) : null;
   };
 
-  function plot(): Plot.PlotOptions {
-    const toDate = (iso: string) => new Date(`${iso}T00:00:00Z`);
-    const recorded = data.history.filter((p) => p.recorded).map((p) => ({ date: toDate(p.to), v: p.net_worth }));
-    const projected = (pace?.projection ?? []).map((p) => ({ date: toDate(p.date), v: p.net_worth }));
-    const now = projected[0];
-    const last = projected.at(-1);
-    const [ink, ink2, ink3, pencil, sheet] = ['ink', 'ink-2', 'ink-3', 'pencil', 'sheet'].map(token);
+  // Stacked bars over the sheet's columns: put in, with growth on top.
+  function plot(width: number): Plot.PlotOptions {
+    const step = (width - LABEL) / Math.max(1, cols.length);
+    const ahead = cols.find((c) => c.projected);
+    const bars = cols.flatMap((c) => [
+      { col: c.label, key: 'put_in', v: c.put_in, projected: c.projected },
+      { col: c.label, key: 'growth', v: c.growth, projected: c.projected },
+    ]);
+    const [invested, growth, sheet] = ['chart-invested', 'chart-growth', 'sheet'].map(token);
     return {
       ...base(),
-      marginTop: 28,
-      marginLeft: 52,
-      x: { type: 'utc', label: null, tickSize: 0, ticks: 7 },
-      y: { ...grid(5), label: null, tickFormat: money, domain: [0, Math.max(...projected.map((p) => p.v), ...recorded.map((p) => p.v)) * 1.08] },
+      marginLeft: LABEL,
+      marginRight: 0,
+      marginTop: 12,
+      marginBottom: 8,
+      // No band padding: each band is exactly one sheet column; the bars inset instead.
+      x: { domain: cols.map((c) => c.label), label: null, axis: null, padding: 0 },
+      y: { ...grid(5), label: null, tickFormat: (c: number) => `$${formatAxis(c)}`, nice: true },
       marks: [
-        now ? Plot.ruleX([now.date], { stroke: ink3, strokeDasharray: '2 3' }) : null,
-        now ? Plot.text([now], { x: 'date', frameAnchor: 'top', dy: -18, dx: -6, textAnchor: 'end', text: () => t('pace.recorded'), fill: ink2, fontFamily: token('font-sans') }) : null,
-        now ? Plot.text([now], { x: 'date', frameAnchor: 'top', dy: -18, dx: 6, textAnchor: 'start', text: () => t('pace.projected'), fill: pencil, fontStyle: 'italic', fontFamily: token('font-sans') }) : null,
-        Plot.lineY(recorded, { x: 'date', y: 'v', stroke: ink, strokeWidth: 2 }),
-        Plot.lineY(projected, { x: 'date', y: 'v', stroke: pencil, strokeWidth: 2, strokeDasharray: '5 4' }),
-        now ? Plot.dot([now], { x: 'date', y: 'v', r: 3.5, fill: ink }) : null,
-        last ? Plot.dot([last], { x: 'date', y: 'v', r: 4, fill: sheet, stroke: pencil, strokeWidth: 2 }) : null,
-        last ? Plot.text([last], { x: 'date', y: 'v', text: () => endLabel, dy: -14, dx: -8, textAnchor: 'end', fill: pencil, fontStyle: 'italic', fontFamily: token('font-sans') }) : null,
+        // Today | ahead: a rule between the last recorded column and the first projected one.
+        ahead ? Plot.ruleX([ahead.label], { dx: -step / 2, stroke: token('ink-3'), strokeDasharray: '3 3' }) : null,
+        Plot.barY(bars, Plot.stackY({ order: ['put_in', 'growth'] }, { x: 'col', y: 'v', z: 'key', insetLeft: step * 0.15, insetRight: step * 0.15, fill: (d) => (d.key === 'put_in' ? invested : growth), fillOpacity: (d) => (d.projected ? 0.6 : 1), stroke: sheet, strokeWidth: 1 })),
       ],
     };
   }
@@ -119,15 +144,30 @@
       {/if}
     </div>
     <div>
-      <span class="cfp-label">{t('pace.this_year', { year })}</span>
-      <Amount cents={pace.saved_this_year} size="lg" />
-      {#if lastCheckIn?.startsWith(String(year))}<span class="cfp-caption">{t('pace.this_year_range', { to: formatDayMonth(lastCheckIn) })}</span>{/if}
+      <span class="cfp-label">{t('pace.return_year', { year })}</span>
+      {#if yearReturn}
+        <span class="cfp-num-xl" class:is-neg={Number(yearReturn.pct) < 0}>{pct(Number(yearReturn.pct))}</span>
+        <span class="cfp-caption">{t('pace.return_year_caption')}</span>
+      {:else}
+        <span class="cfp-num-xl dash">—</span>
+      {/if}
     </div>
+    {#if pace.runway}
+      <div>
+        <span class="cfp-label">{t('pace.runway')}</span>
+        {#if pace.runway.runs_out}
+          <span class="cfp-num-xl is-pencil">{formatMonthYear(pace.runway.runs_out)}</span>
+        {:else}
+          <span class="cfp-num-lg is-pencil">{t('pace.runway_never')}</span>
+        {/if}
+        <span class="cfp-caption">{t('pace.runway_caption', { available: formatWhole(pace.runway.available), yearly: formatWhole(pace.runway.yearly) })}</span>
+      </div>
+    {/if}
     {#if end}
       <div>
         <span class="cfp-label">{pace.age_at_end != null ? t('pace.at_pace_age', { age: pace.age_at_end }) : t('pace.at_pace', { years: pace.assumptions.years })}</span>
-        <span class="cfp-num-lg is-pencil">{formatHeadline(end.net_worth)}</span>
-        <span class="cfp-caption">{t('pace.at_pace_caption', { year: end.date.slice(0, 4) })}</span>
+        <span class="cfp-num-xl is-pencil">{formatHeadline(end.investments)}</span>
+        <span class="cfp-caption">{t('pace.at_pace_caption', { put_in: formatWhole(end.put_in), growth: formatWhole(end.investments - end.put_in) })}</span>
       </div>
     {/if}
   </div>
@@ -135,7 +175,30 @@
   <div class="split">
     <section class="cfp-panel">
       <header><h2 class="cfp-heading">{t('pace.projection')}</h2><span class="cfp-caption">{t('pace.projection_caption')}</span></header>
-      <div class="cfp-pad"><Chart {plot} height={360} label={t('pace.projection')} /></div>
+      {#snippet step(i: number, f: (p: (typeof cols)[number]) => number)}
+        {#if i > 0}
+          {@const d = f(cols[i]) - f(cols[i - 1])}
+          <span class="cfp-num step" class:is-neg={d < 0}>{d < 0 ? '−' : '+'}{cell(d)}</span>
+        {/if}
+      {/snippet}
+      <div class="plot"><Chart {plot} height={320} label={t('pace.projection')} /></div>
+      <table class="cfp-sheet cols" style="--label: {LABEL}px">
+        <thead>
+          <tr class="hdr">
+            <th class="label"></th>
+            {#each cols as c (c.label)}<th class="r" class:ahead={c === firstAhead}>{c.label}</th>{/each}
+          </tr>
+        </thead>
+        <tbody>
+          {#if born != null}
+            <tr class="age"><td>{t('pace.col.age')}</td>{#each cols as c (c.label)}<td class="r" class:ahead={c === firstAhead}><span class="cfp-num">{Number(c.label) - born}</span></td>{/each}</tr>
+          {/if}
+          <tr><td><i class="sw" style:background="var(--chart-invested)"></i>{t('pace.put_in')}</td>{#each cols as c, i (c.label)}<td class="r" class:ahead={c === firstAhead}><span class="cfp-num" class:is-pencil={c.projected}>{cell(c.put_in)}</span>{@render step(i, (p) => p.put_in)}</td>{/each}</tr>
+          <tr><td><i class="sw" style:background="var(--chart-growth)"></i>{t('pace.growth')}</td>{#each cols as c, i (c.label)}<td class="r" class:ahead={c === firstAhead}><span class="cfp-num" class:is-pencil={c.projected}>{cell(c.growth)}</span>{@render step(i, (p) => p.growth)}</td>{/each}</tr>
+          <tr><td>{t('pace.return_row')}</td>{#each cols as c (c.label)}{@const r = ret(c)}<td class="r" class:ahead={c === firstAhead}>{#if r != null}<span class="cfp-num" class:is-pencil={c.projected} class:is-neg={!c.projected && r < 0}>{pct(r)}</span>{/if}</td>{/each}</tr>
+          <tr class="total"><td>{t('pace.col.investments')}</td>{#each cols as c (c.label)}<td class="r" class:ahead={c === firstAhead}><span class="cfp-num" class:is-pencil={c.projected}>{cell(c.investments)}</span></td>{/each}</tr>
+        </tbody>
+      </table>
     </section>
 
     <section class="cfp-panel">
@@ -143,29 +206,36 @@
       <div class="cfp-pad fields">
         <label class="cfp-field">
           <span class="cfp-label">{t('pace.mix')}</span>
-          <select class="cfp-input" bind:value={mix} onchange={() => (ret = '')}>
+          <select class="cfp-input" bind:value={mix} onchange={() => (retPct = '')}>
             {#each ['conservative', 'balanced', 'growth', 'all_equity'] as const as m (m)}<option value={m}>{t(`pace.mix.${m}`)}</option>{/each}
           </select>
         </label>
-        {#snippet pct(label: string, value: string, def: string, set: (v: string) => void, ref: string)}
+        {#snippet pctField(label: string, value: string, def: string, set: (v: string) => void, ref: string, note = '')}
           <label class="cfp-field">
             <span class="cfp-label">{label}{#if ref}<span class="cfp-ref">{ref}</span>{/if}</span>
             <span class="cfp-affix">
               <input class:default={!value} placeholder={Number(def).toFixed(2)} value={value} oninput={(e) => set(e.currentTarget.value)} inputmode="decimal" />
               <span class="unit">%</span>
             </span>
+            {#if note}<span class="cfp-caption">{note}</span>{/if}
           </label>
         {/snippet}
-        {@render pct(t('pace.return'), ret, pace.defaults.return_pct, (v) => (ret = v), '1')}
-        {@render pct(t('pace.fees'), fees, pace.defaults.fees_pct, (v) => (fees = v), '')}
-        {@render pct(t('pace.inflation'), inflation, pace.defaults.inflation_pct, (v) => (inflation = v), '1')}
+        {@render pctField(t('pace.return'), retPct, pace.defaults.return_pct, (v) => (retPct = v), '1',
+          pace.returns.five_year_pct != null ? t('pace.yours_five', { pct: pct(Number(pace.returns.five_year_pct)) })
+          : pace.returns.annual_pct != null && pace.returns.since ? t('pace.yours', { year: pace.returns.since.slice(0, 4), pct: pct(Number(pace.returns.annual_pct)) }) : '')}
+        {@render pctField(t('pace.fees'), fees, pace.defaults.fees_pct, (v) => (fees = v), '')}
+        {@render pctField(t('pace.inflation'), inflation, pace.defaults.inflation_pct, (v) => (inflation = v), '1')}
         <label class="cfp-field">
           <span class="cfp-label">{t('pace.monthly')}</span>
           <span class="cfp-affix"><span>$</span><input class:default={!monthly} placeholder={formatWhole(pace.defaults.monthly_savings)} bind:value={monthly} inputmode="decimal" /></span>
           {#if !monthly && pace.average_months}<span class="cfp-caption">{t('pace.monthly_default', { n: pace.average_months })}</span>{/if}
         </label>
+        <label class="cfp-field">
+          <span class="cfp-label">{ageNow != null ? t('pace.to_age') : t('pace.years')}</span>
+          <input class="cfp-input num" class:default={!span} placeholder={String((ageNow ?? 0) + pace.defaults.years)} bind:value={span} inputmode="numeric" />
+        </label>
         <p class="cfp-caption notes">
-          <span class="cfp-ref">1</span> {t('pace.source', { source: pace.guidelines.source })} {t('pace.ours_short')} {t('pace.pretax')}
+          <span class="cfp-ref">1</span> {t('pace.source', { source: pace.guidelines.source })}
         </p>
       </div>
     </section>
@@ -180,4 +250,16 @@
   input.default::placeholder { color: var(--ink-2); opacity: 1; }
   .notes { border-top: 1px solid var(--rule); padding-top: var(--space-3); }
   .notes .cfp-ref { vertical-align: baseline; }
+  .split > .cfp-panel:first-child { overflow: hidden; }
+  .plot { padding-top: var(--space-4); }
+  .cols { table-layout: fixed; }
+  .cols .label { width: var(--label); box-sizing: border-box; }
+  .cols td, .cols th { padding-left: var(--space-2); padding-right: var(--space-2); }
+  .cols tr.total td { font-weight: 600; }
+  .cols tr.age td { color: var(--ink-2); }
+  .cols .ahead { border-left: 2px dashed var(--ink-3); }
+  .step { display: block; font-size: 11px; color: var(--ink-2); }
+  .step.is-neg { color: var(--debit); }
+  .sw { display: inline-block; width: 14px; height: 14px; border-radius: 2px; margin-right: var(--space-2); vertical-align: -2px; }
+  .num { text-align: right; font-family: var(--font-mono); }
 </style>

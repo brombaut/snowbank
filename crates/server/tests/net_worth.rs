@@ -407,8 +407,8 @@ async fn savings_pace() {
     let chq = add_account(&app, json!({"name": "Chequing", "kind": "cash"})).await;
     for (date, t, c, put) in [
         ("2026-01-31", 10_000_00, 2_000_00, 0),     // opening balances: not savings
-        ("2026-02-28", 10_550_00, 2_100_00, 500_00), // saved 500.00 + 100.00 = 600.00
-        ("2026-03-31", 11_000_00, 2_000_00, 400_00), // saved 400.00 - 100.00 = 300.00
+        ("2026-02-28", 10_550_00, 2_100_00, 500_00), // invested 500.00 (chequing +100.00 isn't counted)
+        ("2026-03-31", 11_000_00, 2_000_00, 400_00), // invested 400.00
     ] {
         let mut movements = vec![];
         if put > 0 {
@@ -422,17 +422,17 @@ async fn savings_pace() {
         assert_eq!(s, StatusCode::CREATED);
     }
 
-    // As of Jun 30: Feb and Mar have savings; Jan is opening balances, and
+    // As of Jun 30: Feb and Mar have contributions; Jan is opening balances, and
     // Apr to Jun come after the last check-in, so they have no data yet.
     let (s, p) = call(&app, "GET", "/api/pace?as_of=2026-06-30&return_pct=5&fees_pct=0&inflation_pct=0&monthly_savings=45000&years=1", None).await;
     assert_eq!(s, StatusCode::OK, "{p}");
-    let saved: Vec<_> = p["months"].as_array().unwrap().iter().rev().take(6).rev()
-        .map(|m| (m["to"].as_str().unwrap().to_owned(), m["saved"].as_i64())).collect();
-    assert_eq!(saved, vec![
-        ("2026-01-31".into(), None), ("2026-02-28".into(), Some(600_00)), ("2026-03-31".into(), Some(300_00)),
+    let invested: Vec<_> = p["months"].as_array().unwrap().iter().rev().take(6).rev()
+        .map(|m| (m["to"].as_str().unwrap().to_owned(), m["invested"].as_i64())).collect();
+    assert_eq!(invested, vec![
+        ("2026-01-31".into(), None), ("2026-02-28".into(), Some(500_00)), ("2026-03-31".into(), Some(400_00)),
         ("2026-04-30".into(), None), ("2026-05-31".into(), None), ("2026-06-30".into(), None),
     ]);
-    assert_eq!((p["average"].as_i64(), p["average_months"].as_i64(), p["saved_this_year"].as_i64()), (Some(450_00), Some(2), Some(900_00)));
+    assert_eq!((p["average"].as_i64(), p["average_months"].as_i64()), (Some(450_00), Some(2)));
 
     // Defaults: balanced 60/40 from the 2026 guidelines:
     // equities (6.3 + 6.4 + 6.6) / 3 = 6.4333...; 0.6 x 6.4333 + 0.4 x 3.2 = 5.14
@@ -443,20 +443,39 @@ async fn savings_pace() {
 
     // Projection, one year at 5% real (no fees, no inflation), 450.00 a month:
     // TFSA 11,000.00 grows monthly at 1.05^(1/12) - 1 with 450.00 added each
-    // month: 17,072.66; chequing stays at 2,000.00. Total 19,072.66.
+    // month: 17,072.66. Chequing isn't an investment. Put in today: the
+    // 10,000.00 TFSA at the first check-in + 500.00 + 400.00 = 10,900.00 (the
+    // other 100.00 is growth); a year on, + 12 x 450.00 = 16,300.00.
     let proj = p["projection"].as_array().unwrap();
-    assert_eq!((proj[0]["date"].as_str(), proj[0]["net_worth"].as_i64()), (Some("2026-06-30"), Some(13_000_00)));
-    assert_eq!(proj[1]["date"], "2027-06-30");
-    let end = proj[1]["net_worth"].as_i64().unwrap();
-    assert!((end - 19_072_66).abs() <= 1, "{end}"); // within a cent: powd is approximate
+    assert_eq!((proj[0]["date"].as_str(), proj[0]["investments"].as_i64(), proj[0]["put_in"].as_i64()), (Some("2026-06-30"), Some(11_000_00), Some(10_900_00)));
+    assert_eq!((&proj[1]["date"], &proj[1]["put_in"]), (&json!("2027-06-30"), &json!(16_300_00)));
+    assert_eq!(p["past"], json!([]), "no year end since the first check-in");
+    // Returns, investments only: Feb 50.00 growth / (10,000.00 + 500.00 / 2) =
+    // 0.488%; Mar 50.00 / (10,550.00 + 400.00 / 2) = 0.465%; Apr to Jun 0.
+    // 2026: 1.00488 x 1.00465 - 1 = 0.955% -> 1.0. Under a year: no annual figure.
+    assert_eq!(p["returns"], json!({"years": [{"year": 2026, "pct": "1.0"}], "annual_pct": null, "since": "2026-01-31", "five_year_pct": null}));
+    // Five years to 28 Feb 2031 start after February's return: only March's
+    // 0.465% over 1,826 days, a year at a time: 1.00465^(365/1826) - 1 = 0.09%.
+    let (_, p5) = call(&app, "GET", "/api/pace?as_of=2031-02-28", None).await;
+    assert_eq!(p5["returns"]["five_year_pct"], "0.1");
+    // A year later, 31 Dec 2026 is a past year end.
+    let (_, later) = call(&app, "GET", "/api/pace?as_of=2027-06-30", None).await;
+    assert_eq!(later["past"], json!([{"date": "2026-12-31", "investments": 11_000_00, "put_in": 10_900_00}]));
+    // 0.955% over 515 days, a year at a time: 1.00955^(365/515) - 1 = 0.68%.
+    assert_eq!((&later["returns"]["annual_pct"], &later["returns"]["years"][1]), (&json!("0.7"), &json!({"year": 2027, "pct": "0"})));
+    let end = proj[1]["investments"].as_i64().unwrap();
+    assert!((end - 17_072_66).abs() <= 1, "{end}"); // within a cent: powd is approximate
 
     // Edited assumptions are kept in the data folder and used in place of the
     // defaults; the query still wins, and nulls go back to the defaults.
-    let (s, _) = call(&app, "PUT", "/api/pace/assumptions", Some(json!({"mix": "growth", "fees_pct": "0.25", "monthly_savings": 1_000_00}))).await;
+    let (s, _) = call(&app, "PUT", "/api/pace/assumptions", Some(json!({"mix": "growth", "fees_pct": "0.25", "monthly_savings": 1_000_00, "years": 12}))).await;
     assert_eq!(s, StatusCode::OK);
     let (_, p) = call(&app, "GET", "/api/pace?as_of=2026-06-30", None).await;
     let a = &p["assumptions"];
-    assert_eq!((&a["mix"], &a["fees_pct"], &a["monthly_savings"], &a["inflation_pct"]), (&json!("growth"), &json!("0.25"), &json!(1_000_00), &json!("2.1")));
+    assert_eq!((&a["mix"], &a["fees_pct"], &a["monthly_savings"], &a["inflation_pct"], &a["years"]), (&json!("growth"), &json!("0.25"), &json!(1_000_00), &json!("2.1"), &json!(12)));
+    assert_eq!(p["projection"].as_array().unwrap().len(), 13);
+    let (s, _) = call(&app, "PUT", "/api/pace/assumptions", Some(json!({"years": 61}))).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
     let (_, p) = call(&app, "GET", "/api/pace?as_of=2026-06-30&fees_pct=1", None).await;
     assert_eq!(p["assumptions"]["fees_pct"], "1");
     let (s, _) = call(&app, "PUT", "/api/pace/assumptions", Some(json!({"fees_pct": "9"}))).await;

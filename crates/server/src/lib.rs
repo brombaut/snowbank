@@ -738,7 +738,7 @@ struct PaceQuery {
     inflation_pct: Option<rust_decimal::Decimal>,
     /// Saved per month in today's dollars, in cents. Defaults to the 12-month average.
     monthly_savings: Option<Cents>,
-    /// Years to project, 1 to 60. Defaults to age 65 with a birth year in the profile, else 25.
+    /// Years to project, 1 to 60. Defaults to 5.
     years: Option<u32>,
     /// Defaults to today.
     as_of: Option<NaiveDate>,
@@ -770,10 +770,32 @@ async fn pace(State(s): State<AppState>, Query(q): Query<PaceQuery>) -> ApiResul
         fees_pct: q.fees_pct.or(saved.fees_pct),
         inflation_pct: q.inflation_pct.or(saved.inflation_pct),
         monthly_savings: q.monthly_savings.or(saved.monthly_savings),
-        years: q.years,
+        years: q.years.or(saved.years),
         birth_year: store.profile()?.birth_year,
     };
-    Ok(Json(engine::pace::pace(&history, last_check_in, &now, &o)))
+    // Month ends from the first check-in to today.
+    let past = match check_ins.iter().map(|c| c.date).filter(|d| *d <= today).min() {
+        Some(first) => {
+            let mut ends = vec![first];
+            let mut m = first.with_day(1).expect("day 1") + chrono::Months::new(1);
+            while m - chrono::Days::new(1) < today {
+                if m - chrono::Days::new(1) > first {
+                    ends.push(m - chrono::Days::new(1));
+                }
+                m = m + chrono::Months::new(1);
+            }
+            if today > first {
+                ends.push(today);
+            }
+            let balances = engine::balances_of(&check_ins);
+            engine::pace::past(&engine::history(&accounts, &check_ins, &ends), &engine::net_worth(&accounts, &balances, first))
+        }
+        None => vec![],
+    };
+    let mut p = engine::pace::pace(&history, last_check_in, &now, past, &o);
+    let room = engine::room::room(&accounts, &check_ins, &store.room_starts()?, &store.profile()?, today);
+    p.runway = engine::room::runway(&room, p.assumptions.monthly_savings);
+    Ok(Json(p))
 }
 
 #[derive(Serialize, ToSchema)]
@@ -952,6 +974,9 @@ async fn put_pace_assumptions(State(s): State<AppState>, body: Result<Json<Saved
     let in_range = |d: Option<rust_decimal::Decimal>, lo: i64, hi: i64| d.is_none_or(|d| d >= lo.into() && d <= hi.into());
     if !in_range(a.return_pct, -20, 30) || !in_range(a.inflation_pct, -5, 20) || !in_range(a.fees_pct, 0, 5) {
         return Err(bad("Return must be between -20% and 30%, inflation between -5% and 20%, and fees between 0% and 5%."));
+    }
+    if a.years.is_some_and(|y| !(1..=60).contains(&y)) {
+        return Err(bad("The projection runs 1 to 60 years."));
     }
     s.lock().unwrap().set_pace_assumptions(&a)?;
     Ok(Json(a))
