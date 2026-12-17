@@ -1398,6 +1398,26 @@
           }
         }
       },
+      "AccountPoint": {
+        "type": "object",
+        "required": [
+          "account_id",
+          "investments",
+          "put_in"
+        ],
+        "properties": {
+          "account_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "investments": {
+            "$ref": "#/components/schemas/Cents"
+          },
+          "put_in": {
+            "$ref": "#/components/schemas/Cents"
+          }
+        }
+      },
       "AccountValue": {
         "type": "object",
         "description": "One account's value at a point, at the user's share; liabilities negative.",
@@ -2604,9 +2624,17 @@
         "required": [
           "date",
           "investments",
-          "put_in"
+          "put_in",
+          "accounts"
         ],
         "properties": {
+          "accounts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AccountPoint"
+            },
+            "description": "The same, for each investment account; recorded points only, empty\nfor projected years."
+          },
           "date": {
             "type": "string",
             "format": "date"

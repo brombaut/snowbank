@@ -134,6 +134,16 @@ pub struct ProjectionPoint {
     /// Of which, put in: today's investments plus the monthly contributions
     /// since. The rest is growth.
     pub put_in: Cents,
+    /// The same, for each investment account; recorded points only, empty
+    /// for projected years.
+    pub accounts: Vec<AccountPoint>,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct AccountPoint {
+    pub account_id: i64,
+    pub investments: Cents,
+    pub put_in: Cents,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -218,7 +228,8 @@ pub fn pace(history: &[HistoryPoint], last_check_in: Option<NaiveDate>, now: &Ne
     };
     let returns = returns(&past);
     let today = past.last().filter(|p| p.date == now.as_of);
-    let projection = project(now, today.map(|p| p.put_in), &a);
+    let mut projection = project(now, today.map(|p| p.put_in), &a);
+    projection[0].accounts = today.map(|p| p.accounts.clone()).unwrap_or_default();
     let past: Vec<ProjectionPoint> = past.iter().filter(|p| p.date.month() == 12 && p.date.day() == 31 && p.date < now.as_of).cloned().collect();
     let age_at_end = o.birth_year.zip(projection.last()).map(|(b, p)| p.date.year() - b);
     let average_months = known.len();
@@ -248,14 +259,14 @@ fn project(now: &NetWorth, put_in_now: Option<Cents>, a: &Assumptions) -> Vec<Pr
     let mut put_in = put_in_now.unwrap_or(Cents(invested));
     let saving = Decimal::from(a.monthly_savings.0);
 
-    let mut out = vec![ProjectionPoint { date: now.as_of, investments: Cents(invested), put_in }];
+    let mut out = vec![ProjectionPoint { date: now.as_of, investments: Cents(invested), put_in, accounts: vec![] }];
     for year in 1..=a.years {
         for _ in 0..12 {
             value = value * (Decimal::ONE + monthly_rate) + saving;
         }
         put_in = Cents(put_in.0 + a.monthly_savings.0 * 12);
         let date = now.as_of.with_year(now.as_of.year() + year as i32).unwrap_or(now.as_of);
-        out.push(ProjectionPoint { date, investments: Cents(value.round().to_i64().unwrap_or(i64::MAX)), put_in });
+        out.push(ProjectionPoint { date, investments: Cents(value.round().to_i64().unwrap_or(i64::MAX)), put_in, accounts: vec![] });
     }
     out
 }
@@ -266,14 +277,31 @@ fn project(now: &NetWorth, put_in_now: Option<Cents>, a: &Assumptions) -> Vec<Pr
 /// be split, is growth.
 pub fn past(history: &[HistoryPoint], opening: &NetWorth) -> Vec<ProjectionPoint> {
     let investment = |l: &crate::AccountLine| l.account.kind.tracks_movements() && l.account.kind != AccountKind::Property;
-    let ids: Vec<i64> = opening.accounts.iter().filter(|l| investment(l)).map(|l| l.account.id).collect();
-    let mut put_in: Cents = opening.accounts.iter().filter(|l| investment(l)).filter_map(|l| l.counted.as_ref().map(|f| f.cents)).sum();
-    let first = ProjectionPoint { date: opening.as_of, investments: put_in, put_in };
+    // Per account: id, value, put in so far.
+    let mut acc: Vec<(i64, Cents, Cents)> = opening
+        .accounts
+        .iter()
+        .filter(|l| investment(l))
+        .map(|l| {
+            let c = l.counted.as_ref().map_or(Cents(0), |f| f.cents);
+            (l.account.id, c, c)
+        })
+        .collect();
+    let point = |date, acc: &[(i64, Cents, Cents)]| ProjectionPoint {
+        date,
+        investments: acc.iter().map(|a| a.1).sum(),
+        put_in: acc.iter().map(|a| a.2).sum(),
+        accounts: acc.iter().map(|&(account_id, investments, put_in)| AccountPoint { account_id, investments, put_in }).collect(),
+    };
+    let first = point(opening.as_of, &acc);
     std::iter::once(first)
         .chain(history.iter().map(|p| {
-            let mine = p.accounts.iter().filter(|v| ids.contains(&v.account_id));
-            put_in = put_in + mine.clone().filter_map(|v| v.put_in).sum();
-            ProjectionPoint { date: p.to, investments: mine.map(|v| v.value).sum(), put_in }
+            for a in acc.iter_mut() {
+                let v = p.accounts.iter().find(|v| v.account_id == a.0);
+                a.1 = v.map_or(Cents(0), |v| v.value);
+                a.2 = a.2 + v.and_then(|v| v.put_in).unwrap_or_default();
+            }
+            point(p.to, &acc)
         }))
         .collect()
 }

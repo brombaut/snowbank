@@ -1,10 +1,12 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import * as Plot from '@observablehq/plot';
   import { getPace, getPaceAssumptions, putPaceAssumptions, type AssetMix, type Pace } from '../api';
   import { data } from '../data.svelte';
   import { formatAxis, formatHeadline, formatMonthYear, formatWhole, t } from '../i18n';
   import { centsToInput, parseCents } from '../money';
     import Chart from '../lib/Chart.svelte';
+  import Swatch from '../lib/Swatch.svelte';
   import { base, grid, token } from '../lib/chartStyle';
 
   // Edited assumptions, kept in the data folder; blank means the default.
@@ -80,10 +82,19 @@
   });
 
   const firstAhead = $derived(cols.find((c) => c.projected));
+  // Investment accounts with a balance in any column, largest last recorded first.
+  const accts = $derived.by(() => {
+    const ids = [...new Set(cols.flatMap((c) => c.accounts.filter((a) => a.investments || a.put_in).map((a) => a.account_id)))];
+    const last = cols.findLast((c) => c.accounts.length)?.accounts ?? [];
+    const value = (id: number) => last.find((a) => a.account_id === id)?.investments ?? 0;
+    return ids.sort((a, b) => value(b) - value(a)).map((id) => ({ id, account: data.nw?.accounts.find((l) => l.account.id === id)?.account }));
+  });
 
   // Amounts in thousands once any reaches a million, so the columns stay narrow.
   const inK = $derived(cols.some((c) => c.investments >= 100_000_000));
   const cell = (cents: number) => (inK ? `${formatWhole(Math.round(cents / 100_000) * 100)}k` : formatWhole(cents));
+  /** A sheet amount: market growth can be negative. */
+  const amount = (cents: number) => `${cents < 0 ? '−' : ''}${cell(cents)}`;
 
   /** "+7.8%" */
   const pct = (v: number) => `${v < 0 ? '−' : '+'}${Math.abs(v).toFixed(1)}%`;
@@ -197,10 +208,24 @@
             <tr class="age"><td>{t('pace.col.age')}</td>{#each cols as c (c.label)}<td class="r" class:ahead={c === firstAhead}><span class="cfp-num">{Number(c.label) - born}</span></td>{/each}</tr>
           {/if}
           <tr><td><i class="sw" style:background="var(--chart-invested)"></i>{t('pace.put_in')}</td>{#each cols as c, i (c.label)}<td class="r" class:ahead={c === firstAhead}><span class="cfp-num" class:is-pencil={c.projected}>{cell(c.put_in)}</span>{@render step(i, (p) => p.put_in)}</td>{/each}</tr>
-          <tr><td><i class="sw" style:background="var(--chart-growth)"></i>{t('pace.growth')}</td>{#each cols as c, i (c.label)}<td class="r" class:ahead={c === firstAhead}><span class="cfp-num" class:is-pencil={c.projected}>{cell(c.growth)}</span>{@render step(i, (p) => p.growth)}</td>{/each}</tr>
+          <tr><td><i class="sw" style:background="var(--chart-growth)"></i>{t('pace.growth')}</td>{#each cols as c, i (c.label)}<td class="r" class:ahead={c === firstAhead}><span class="cfp-num" class:is-pencil={c.projected} class:is-neg={c.growth < 0}>{amount(c.growth)}</span>{@render step(i, (p) => p.growth)}</td>{/each}</tr>
           <tr><td>{t('pace.return_row')}</td>{#each cols as c (c.label)}{@const r = ret(c)}<td class="r" class:ahead={c === firstAhead}>{#if r != null}<span class="cfp-num" class:is-pencil={c.projected} class:is-neg={!c.projected && r < 0}>{pct(r)}</span>{/if}</td>{/each}</tr>
           <tr class="total"><td>{t('pace.col.investments')}</td>{#each cols as c (c.label)}<td class="r" class:ahead={c === firstAhead}><span class="cfp-num" class:is-pencil={c.projected}>{cell(c.investments)}</span></td>{/each}</tr>
         </tbody>
+        {#if accts.length > 1}
+          <!-- Each account, recorded columns only: no projection per account. -->
+          {#snippet acctRow(id: number, label: Snippet | string, f: (a: { investments: number; put_in: number }) => number, cls: string)}
+            <tr class={cls}><td>{#if typeof label === 'string'}{label}{:else}{@render label()}{/if}</td>{#each cols as c, i (c.label)}{@const a = c.accounts.find((x) => x.account_id === id)}<td class="r" class:ahead={c === firstAhead}>{#if a}<span class="cfp-num" class:is-neg={f(a) < 0}>{amount(f(a))}</span>{@render step(i, (p) => { const x = p.accounts.find((y) => y.account_id === id); return x ? f(x) : 0; })}{/if}</td>{/each}</tr>
+          {/snippet}
+          <tbody class="accts">
+            {#each accts as a (a.id)}
+              {#snippet name()}{#if a.account}<Swatch colour={a.account.colour} />{a.account.name}{/if}{/snippet}
+              {@render acctRow(a.id, name, (x) => x.investments, 'grp')}
+              {@render acctRow(a.id, t('pace.put_in'), (x) => x.put_in, 'in put')}
+              {@render acctRow(a.id, t('pace.growth'), (x) => x.investments - x.put_in, 'in grow')}
+            {/each}
+          </tbody>
+        {/if}
       </table>
       </div></div>
     </section>
@@ -268,6 +293,11 @@
   .cols td, .cols th { padding-left: var(--space-2); padding-right: var(--space-2); }
   .cols tr.total td { font-weight: 600; }
   .cols tr.age td { color: var(--ink-2); }
+  .accts tr:first-child td { border-top: var(--space-6) solid var(--paper); }
+  /* A faint wash of each series' colour, so put in and growth read apart. */
+  .accts tr.put td { background: color-mix(in srgb, var(--chart-invested) 7%, transparent); }
+  .accts tr.grow td { background: color-mix(in srgb, var(--chart-growth) 9%, transparent); }
+  .accts tr.in td:first-child { padding-left: var(--space-6); color: var(--ink-2); }
   .cols .ahead { border-left: 2px dashed var(--ink-3); }
   .step { display: block; font-size: 11px; color: var(--ink-2); }
   .step.is-neg { color: var(--debit); }

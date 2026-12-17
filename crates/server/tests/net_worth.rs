@@ -460,7 +460,9 @@ async fn savings_pace() {
     assert_eq!(p5["returns"]["five_year_pct"], "0.1");
     // A year later, 31 Dec 2026 is a past year end.
     let (_, later) = call(&app, "GET", "/api/pace?as_of=2027-06-30", None).await;
-    assert_eq!(later["past"], json!([{"date": "2026-12-31", "investments": 11_000_00, "put_in": 10_900_00}]));
+    // Each investment account is split the same way; projected years aren't.
+    assert_eq!(later["past"], json!([{"date": "2026-12-31", "investments": 11_000_00, "put_in": 10_900_00, "accounts": [{"account_id": 1, "investments": 11_000_00, "put_in": 10_900_00}]}]));
+    assert_eq!((&proj[0]["accounts"], &proj[1]["accounts"]), (&json!([{"account_id": 1, "investments": 11_000_00, "put_in": 10_900_00}]), &json!([])));
     // 0.955% over 515 days, a year at a time: 1.00955^(365/515) - 1 = 0.68%.
     assert_eq!((&later["returns"]["annual_pct"], &later["returns"]["years"][1]), (&json!("0.7"), &json!({"year": 2027, "pct": "0"})));
     let end = proj[1]["investments"].as_i64().unwrap();
