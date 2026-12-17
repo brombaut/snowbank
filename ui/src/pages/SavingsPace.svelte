@@ -295,8 +295,8 @@
   .cols tr.age td { color: var(--ink-2); }
   .accts tr:first-child td { border-top: var(--space-6) solid var(--paper); }
   /* A faint wash of each series' colour, so put in and growth read apart. */
-  .accts tr.put td { background: color-mix(in srgb, var(--chart-invested) 7%, transparent); }
-  .accts tr.grow td { background: color-mix(in srgb, var(--chart-growth) 9%, transparent); }
+  .accts tr.put td { background: color-mix(in srgb, var(--chart-invested) 14%, transparent); }
+  .accts tr.grow td { background: color-mix(in srgb, var(--chart-growth) 18%, transparent); }
   .accts tr.in td:first-child { padding-left: var(--space-6); color: var(--ink-2); }
   .cols .ahead { border-left: 2px dashed var(--ink-3); }
   .step { display: block; font-size: 11px; color: var(--ink-2); }
