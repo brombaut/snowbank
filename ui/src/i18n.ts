@@ -195,6 +195,13 @@ const en = {
   'pace.runway': 'Registered room runs out',
   'pace.runway_never': 'Not at this pace',
   'pace.runway_caption': 'Unused {available} · new {yearly} / yr',
+  'pace.next_milestone': 'Next milestone · {amount}',
+  'pace.next_milestone_caption': 'In {time}',
+  'pace.milestones': 'Milestones',
+  'pace.milestones_caption': 'Investments · ahead in the dollars of the day',
+  'pace.milestone': 'Milestone',
+  'pace.reached': 'Reached',
+  'pace.time_taken': 'Time taken',
   'pace.col.age': 'Age',
   'pace.return_row': 'Return',
   'pace.yours': 'Yours since {year}: {pct} / yr after fees',
@@ -386,6 +393,11 @@ export function formatMonth(iso: string) {
 export function formatMonthYear(iso: string) {
   const p = parts(iso, { month: 'short', year: 'numeric' });
   return `${p('month')} ${p('year')}`;
+}
+/** Months as "1 yr 9 mo", "9 mo" or "2 yr"; under a month, "< 1 mo". */
+export function formatMonths(n: number) {
+  const [y, m] = [Math.floor(n / 12), n % 12];
+  return [y && `${y} yr`, m && `${m} mo`].filter(Boolean).join(' ') || '< 1 mo';
 }
 /** Axis label: 2000000 cents -> "20k". */
 export function formatAxis(cents: number) {

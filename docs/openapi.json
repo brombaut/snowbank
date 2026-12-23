@@ -2200,6 +2200,50 @@
           }
         }
       },
+      "Milestone": {
+        "type": "object",
+        "description": "A round amount invested (put in and growth together).",
+        "required": [
+          "amount",
+          "date",
+          "projected",
+          "from",
+          "months",
+          "put_in",
+          "growth"
+        ],
+        "properties": {
+          "amount": {
+            "$ref": "#/components/schemas/Cents"
+          },
+          "date": {
+            "type": "string",
+            "format": "date",
+            "description": "The end of the first month at or above the amount; a later dip doesn't\nundo it. Amounts already passed at the first check-in are left out."
+          },
+          "from": {
+            "type": "string",
+            "format": "date",
+            "description": "The milestone before it, or the first check-in."
+          },
+          "growth": {
+            "$ref": "#/components/schemas/Cents"
+          },
+          "months": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Whole months from `from` to `date`."
+          },
+          "projected": {
+            "type": "boolean",
+            "description": "True when still ahead. Projected in the dollars of the day, not today's\ndollars: the balance the accounts would show."
+          },
+          "put_in": {
+            "$ref": "#/components/schemas/Cents",
+            "description": "Put in and market growth between `from` and `date`."
+          }
+        }
+      },
       "MonthInvested": {
         "type": "object",
         "required": [
@@ -2428,7 +2472,8 @@
           "guidelines",
           "projection",
           "past",
-          "returns"
+          "returns",
+          "milestones"
         ],
         "properties": {
           "age_at_end": {
@@ -2475,6 +2520,13 @@
           },
           "guidelines": {
             "$ref": "#/components/schemas/Guidelines"
+          },
+          "milestones": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Milestone"
+            },
+            "description": "Round amounts invested: when each was reached, and the next ones at this pace."
           },
           "months": {
             "type": "array",

@@ -39,12 +39,12 @@ move items between the other lists as plans change.
 | 16 Dec 2026 | Investing pace: past year ends in the chart and sheet (the last 5 for a projection of 5 years or less, else all), put in counted from the first check-in; a Return row (time-weighted, after fees, from recorded months; the assumed return ahead) and the average return since the first check-in under the return assumption; the Return row ahead shows the rate after fees and inflation the bars grow at; "Yours over 5 years" under the return assumption; Return in the year replaces Invested in the year; "Market growth" as on Net worth; a dashed rule between today and the projection; under each put in and growth figure, the change since the column before; amounts in thousands once any reaches a million |
 | 17 Dec 2026 | Sidebar in two groups: the views (Net worth, Investing pace, Contribution room) separated by a line from the pages where data goes in (Check-in, Accounts, Import & export); the sidebar stays in place while a page scrolls; Investing pace: the chart columns line up with the sheet, "So far this year" under the year's return; below 1700px wide the assumptions move under the projection, and the chart and sheet scroll sideways once a column would be too narrow for its numbers |
 | 17 Dec 2026 | Investing pace: each investment account under the sheet, marked with its colour, with its balance, put in and market growth for the recorded years and each year's change (none for projected years), put in and growth rows tinted in their series colour; negative market growth shows its minus sign |
+| 23 Dec 2026 | Investing pace: a Milestones panel (each $100k invested, $25k steps under $100k and larger ones from $2M): when it was reached, how long it took, put in and market growth, with the next three projected in the dollars of the day; the next one among the figures at the top, which wrap in narrower windows |
 
 **Now**: Alpha in real use. Real net worth data goes in, and feedback is
 fixed as it comes.
 
 **Next**
-- Alpha loose ends: withdraw-and-redeposit warnings for imported history.
 - Beta: transactions, bank file import, spending and cash flow.
 - The tax engine, built and tested on its own while Beta is underway.
 
@@ -326,7 +326,7 @@ trust the contribution room figures.
   paid and market growth, as stacked bars over a sheet (by year for long
   ranges): how much of the change is money put in vs. investment return.
 - Debt payoff progress and projected payoff date (from loan details).
-- *Nice to have:* milestones (first $50k, $100k…), per-account goals,
+- *Nice to have:* per-account goals,
   best/worst months, year-over-year comparison.
 
 **Savings pace** (first test of the thesis)
@@ -711,7 +711,7 @@ to assign every dollar (that mode is Later).
   and/or historical backtest), once the deterministic projection is
   trusted.
 - **More provinces** after Québec.
-- Alpha nice-to-haves not yet shipped (milestones, goals, best/worst
+- Alpha nice-to-haves not yet shipped (goals, best/worst
   months, year-over-year).
 - Smarter auto-categorization beyond payee memory (amount and memo
   rules).

@@ -3,7 +3,7 @@
   import * as Plot from '@observablehq/plot';
   import { getPace, getPaceAssumptions, putPaceAssumptions, type AssetMix, type Pace } from '../api';
   import { data } from '../data.svelte';
-  import { formatAxis, formatHeadline, formatMonthYear, formatWhole, t } from '../i18n';
+  import { daysBetween, formatAxis, formatHeadline, formatMonths, formatMonthYear, formatWhole, t } from '../i18n';
   import { centsToInput, parseCents } from '../money';
     import Chart from '../lib/Chart.svelte';
   import Swatch from '../lib/Swatch.svelte';
@@ -67,6 +67,14 @@
   // The year's range, as on Net worth: January to the last month with a change.
   const yearReturn = $derived(pace?.returns.years.find((r) => r.year === year));
   const end = $derived(pace?.projection.at(-1));
+  const milestones = $derived(pace?.milestones ?? []);
+  const next = $derived(milestones.find((m) => m.projected));
+  const longest = $derived(Math.max(1, ...milestones.map((m) => m.months)));
+  /** Growth's part of a milestone's bar, 0 to 1; a loss or a net withdrawal shows none of its colour. */
+  const growthPart = (m: (typeof milestones)[number]) => {
+    const [p, g] = [Math.max(0, m.put_in), Math.max(0, m.growth)];
+    return p + g ? g / (p + g) : 0;
+  };
   // Columns: past year ends (the last 5 for a projection of 5 years or less,
   // else all), now, then every year up to 10 years, every 5 up to 30, else
   // every 10; always the last.
@@ -175,6 +183,13 @@
         <span class="cfp-caption">{t('pace.runway_caption', { available: formatWhole(pace.runway.available), yearly: formatWhole(pace.runway.yearly) })}</span>
       </div>
     {/if}
+    {#if next && pace.projection[0]}
+      <div>
+        <span class="cfp-label">{t('pace.next_milestone', { amount: `$${formatAxis(next.amount)}` })}</span>
+        <span class="cfp-num-xl is-pencil">{formatMonthYear(next.date)}</span>
+        <span class="cfp-caption">{t('pace.next_milestone_caption', { time: formatMonths(Math.round(daysBetween(pace.projection[0].date, next.date) / 30.4375)) })}</span>
+      </div>
+    {/if}
     {#if end}
       <div>
         <span class="cfp-label">{pace.age_at_end != null ? t('pace.at_pace_age', { age: pace.age_at_end }) : t('pace.at_pace', { years: pace.assumptions.years })}</span>
@@ -269,9 +284,58 @@
       </div>
     </section>
   </div>
+
+  {#if milestones.length}
+    <section class="cfp-panel">
+      <header><h2 class="cfp-heading">{t('pace.milestones')}</h2><span class="cfp-caption">{t('pace.milestones_caption')}</span></header>
+      <div class="wide">
+        <table class="cfp-sheet milestones">
+          <thead>
+            <tr class="hdr">
+              <th>{t('pace.milestone')}</th>
+              <th class="r">{t('pace.reached')}</th>
+              <th class="r">{t('pace.time_taken')}</th>
+              <th class="bar" aria-hidden="true"></th>
+              <th class="r"><i class="sw" style:background="var(--chart-invested)"></i>{t('pace.put_in')}</th>
+              <th class="r"><i class="sw" style:background="var(--chart-growth)"></i>{t('pace.growth')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {#each milestones as m (m.amount)}
+              <tr class:first-ahead={m === next}>
+                <td><span class="cfp-num">{formatHeadline(m.amount)}</span></td>
+                <td class="r"><span class="cfp-num" class:is-pencil={m.projected}>{formatMonthYear(m.date)}</span></td>
+                <td class="r"><span class="cfp-num" class:is-pencil={m.projected}>{formatMonths(m.months)}</span></td>
+                <td class="bar" aria-hidden="true">
+                  <div class="time" class:projected={m.projected} style:width="{(100 * m.months) / longest}%">
+                    <i style:flex-grow={1 - growthPart(m)} style:background="var(--chart-invested)"></i><i style:flex-grow={growthPart(m)} style:background="var(--chart-growth)"></i>
+                  </div>
+                </td>
+                {#each [m.put_in, m.growth] as v, i (i)}
+                  <td class="r"><span class="cfp-num" class:is-pencil={m.projected} class:is-neg={v < 0}>{v < 0 ? '−' : ''}{formatWhole(v)}</span></td>
+                {/each}
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  {/if}
 {/if}
 
 <style>
+  /* Five figures don't fit one row in a narrower window: wrap, with hairlines between cells. */
+  @media (max-width: 1300px) {
+    .cfp-strip { grid-auto-flow: row; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); overflow: hidden; }
+    .cfp-strip > div { border-left: 0; box-shadow: -1px -1px 0 var(--rule); }
+  }
+  .milestones { min-width: 720px; }
+  .milestones th, .milestones td { white-space: nowrap; }
+  .milestones .bar { width: 50%; padding-left: var(--space-6); padding-right: var(--space-6); }
+  .milestones .first-ahead td { border-top: 2px dashed var(--ink-3); }
+  .time { display: flex; height: 16px; min-width: 2px; }
+  .time i { flex: 0 1 0; }
+  .time.projected { opacity: 0.6; }
   .dash { color: var(--ink-3); }
   .split { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: var(--space-6); align-items: start; }
   .fields { display: flex; flex-direction: column; gap: var(--space-4); }
