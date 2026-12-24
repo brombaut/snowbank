@@ -179,6 +179,230 @@
         }
       }
     },
+    "/api/categories": {
+      "get": {
+        "tags": [
+          "expenses"
+        ],
+        "summary": "Expense categories, by group then name.",
+        "operationId": "list_categories",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Category"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "expenses"
+        ],
+        "summary": "Adds an expense category.",
+        "operationId": "add_category",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewCategory"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Category"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/categories/rename-group": {
+      "post": {
+        "tags": [
+          "expenses"
+        ],
+        "summary": "Renames a category group. Returns all categories.",
+        "operationId": "rename_group",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GroupRename"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Category"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/categories/{id}": {
+      "delete": {
+        "tags": [
+          "expenses"
+        ],
+        "summary": "Deletes a category. One with expenses needs `move_to`.",
+        "operationId": "delete_category",
+        "parameters": [
+          {
+            "name": "move_to",
+            "in": "query",
+            "description": "Moves the category's expenses to this category first. Required when it has any.",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "expenses"
+        ],
+        "summary": "Renames a category, moves it to another group, or changes whether it is\nfixed. Leave out what doesn't change.",
+        "operationId": "update_category",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CategoryChanges"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Category"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/change": {
       "get": {
         "tags": [],
@@ -480,6 +704,206 @@
             }
           },
           "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/expenses": {
+      "get": {
+        "tags": [
+          "expenses"
+        ],
+        "summary": "Expenses, newest first. Every one, unless filtered.",
+        "operationId": "list_expenses",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "description": "First day to include.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "date"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "Last day to include.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "date"
+            }
+          },
+          {
+            "name": "category_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Expense"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "expenses"
+        ],
+        "summary": "Adds an expense.",
+        "operationId": "add_expense",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExpenseEntry"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Expense"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/expenses/{id}": {
+      "put": {
+        "tags": [
+          "expenses"
+        ],
+        "summary": "Replaces an expense: a note or account left out is removed.",
+        "operationId": "update_expense",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExpenseEntry"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Expense"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "expenses"
+        ],
+        "summary": "Deletes an expense.",
+        "operationId": "delete_expense",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "404": {
             "content": {
               "application/json": {
                 "schema": {
@@ -1491,6 +1915,56 @@
           }
         }
       },
+      "Category": {
+        "type": "object",
+        "description": "An expense category, in a group: Food → Groceries.",
+        "required": [
+          "id",
+          "group",
+          "name",
+          "fixed"
+        ],
+        "properties": {
+          "fixed": {
+            "type": "boolean",
+            "description": "True for a cost that stays about the same each month (rent,\ninsurance), false for one that varies (groceries)."
+          },
+          "group": {
+            "type": "string"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "CategoryChanges": {
+        "type": "object",
+        "properties": {
+          "fixed": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "group": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Moves the category to this group, existing or new."
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "Cents": {
         "type": "integer",
         "format": "int64",
@@ -1777,6 +2251,83 @@
           }
         }
       },
+      "Expense": {
+        "type": "object",
+        "required": [
+          "id",
+          "date",
+          "cents",
+          "category_id"
+        ],
+        "properties": {
+          "account_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The account it was paid from, if recorded. Its balance isn't changed."
+          },
+          "category_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "cents": {
+            "$ref": "#/components/schemas/Cents",
+            "description": "The user's cost. Negative for a refund."
+          },
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "ExpenseEntry": {
+        "type": "object",
+        "required": [
+          "date",
+          "cents",
+          "category_id"
+        ],
+        "properties": {
+          "account_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The account it was paid from. Its balance isn't changed."
+          },
+          "category_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "cents": {
+            "$ref": "#/components/schemas/Cents",
+            "description": "The user's cost. Negative for a refund."
+          },
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "Export": {
         "type": "object",
         "required": [
@@ -1788,7 +2339,9 @@
           "imports",
           "room_starts",
           "loans",
-          "pace_assumptions"
+          "pace_assumptions",
+          "categories",
+          "expenses"
         ],
         "properties": {
           "accounts": {
@@ -1797,11 +2350,24 @@
               "$ref": "#/components/schemas/Account"
             }
           },
+          "categories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Category"
+            }
+          },
           "check_ins": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/CheckIn"
             }
+          },
+          "expenses": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Expense"
+            },
+            "description": "Newest first."
           },
           "exported_at": {
             "type": "string",
@@ -1899,6 +2465,22 @@
           "biweekly",
           "weekly"
         ]
+      },
+      "GroupRename": {
+        "type": "object",
+        "required": [
+          "from",
+          "to"
+        ],
+        "properties": {
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string",
+            "description": "If this group exists already, the two are joined."
+          }
+        }
       },
       "Guidelines": {
         "type": "object",
@@ -2432,6 +3014,26 @@
           },
           "cents": {
             "$ref": "#/components/schemas/Cents"
+          }
+        }
+      },
+      "NewCategory": {
+        "type": "object",
+        "required": [
+          "group",
+          "name"
+        ],
+        "properties": {
+          "fixed": {
+            "type": "boolean",
+            "description": "True for a cost that stays about the same each month. Defaults to false."
+          },
+          "group": {
+            "type": "string",
+            "description": "An existing group or a new one."
+          },
+          "name": {
+            "type": "string"
           }
         }
       },

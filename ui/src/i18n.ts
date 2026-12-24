@@ -305,7 +305,7 @@ const en = {
   'export.title': 'Export',
   'export.json': 'Export everything as JSON',
   'export.json_caption': 'Everything Snowbank records, in one file.',
-  'export.csv': 'Export all records as CSV',
+  'export.csv': 'Export balances and money moved as CSV',
   'export.csv_caption': 'Every balance and amount moved, in the long layout: it imports back as is.',
   'profile.title': 'Profile',
   'profile.birth_year': 'Birth year',

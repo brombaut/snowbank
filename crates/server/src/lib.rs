@@ -1,5 +1,6 @@
 //! JSON API and the embedded web UI.
 
+mod expenses;
 mod import;
 pub mod settings;
 
@@ -10,6 +11,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{any, delete, get, patch};
 use axum::{Json, Router};
 use chrono::{Datelike, NaiveDate};
+use engine::expenses::{Category, Expense};
 use engine::pace::SavedAssumptions;
 use engine::room::{Pool, RoomReport, RoomStart, RoomState};
 use engine::{Account, AccountBalance, AccountColour, AccountKind, Cents, ChangeReport, CheckIn, Flag, FlagCode, HistoryPoint, ImportBatch, Movement, NetWorth, Profile};
@@ -45,6 +47,11 @@ pub fn app(store: Store) -> Router {
         .route("/api/room", get(room))
         .route("/api/room-starts", get(list_room_starts).post(add_room_start))
         .route("/api/room-starts/{id}", delete(delete_room_start))
+        .route("/api/categories", get(expenses::list_categories).post(expenses::add_category))
+        .route("/api/categories/{id}", patch(expenses::update_category).delete(expenses::delete_category))
+        .route("/api/categories/rename-group", axum::routing::post(expenses::rename_group))
+        .route("/api/expenses", get(expenses::list_expenses).post(expenses::add_expense))
+        .route("/api/expenses/{id}", axum::routing::put(expenses::update_expense).delete(expenses::delete_expense))
         .route("/api/status", get(status))
         .route("/api/data-folder", axum::routing::put(set_data_folder))
         .route("/api/openapi.json", get(|| async { Json(ApiDoc::openapi()) }))
@@ -56,7 +63,7 @@ pub fn app(store: Store) -> Router {
 #[derive(OpenApi)]
 #[openapi(
     info(title = "Snowbank API", description = "Local API of a Snowbank server. Amounts are integer cents; dates are YYYY-MM-DD."),
-    paths(list_accounts, add_account, update_account, list_check_ins, add_check_in, get_draft, put_draft, delete_draft, finish_draft, delete_check_in, list_imports, add_import, delete_import, net_worth, change, history, pace, get_pace_assumptions, put_pace_assumptions, get_profile, put_profile, list_loans, set_loan, export_json, export_csv, room, list_room_starts, add_room_start, delete_room_start, status, set_data_folder)
+    paths(list_accounts, add_account, update_account, list_check_ins, add_check_in, get_draft, put_draft, delete_draft, finish_draft, delete_check_in, list_imports, add_import, delete_import, net_worth, change, history, pace, get_pace_assumptions, put_pace_assumptions, get_profile, put_profile, list_loans, set_loan, export_json, export_csv, room, list_room_starts, add_room_start, delete_room_start, expenses::list_categories, expenses::add_category, expenses::update_category, expenses::rename_group, expenses::delete_category, expenses::list_expenses, expenses::add_expense, expenses::update_expense, expenses::delete_expense, status, set_data_folder)
 )]
 pub struct ApiDoc;
 
@@ -867,6 +874,9 @@ struct Export {
     room_starts: Vec<RoomStart>,
     loans: Vec<LoanEntry>,
     pace_assumptions: SavedAssumptions,
+    categories: Vec<Category>,
+    /// Newest first.
+    expenses: Vec<Expense>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -894,6 +904,8 @@ async fn export_json(State(s): State<AppState>) -> ApiResult<Response> {
         room_starts: store.room_starts()?,
         loans: store.loans()?.into_iter().map(|(account_id, details)| LoanEntry { account_id, details }).collect(),
         pace_assumptions: store.pace_assumptions()?,
+        categories: store.categories()?,
+        expenses: store.expenses(None, None, None)?,
     };
     let today = chrono::Local::now().date_naive();
     Ok(attachment(format!("snowbank-export-{today}.json"), "application/json", serde_json::to_vec_pretty(&export).expect("serializable")))

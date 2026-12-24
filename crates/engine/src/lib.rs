@@ -1,5 +1,6 @@
 //! Pure calculations: facts in, results out. No I/O.
 
+pub mod expenses;
 pub mod pace;
 pub mod room;
 pub mod loans;

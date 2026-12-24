@@ -28,7 +28,7 @@ worth, change, savings, room, payoff dates) is calculated from it on
 request. The schema is a documented contract: the migrations in
 [`crates/storage/migrations/`](../crates/storage/migrations/) create it,
 with a comment on every table and column. Its format version is SQLite's
-`user_version` (currently 13).
+`user_version` (currently 14).
 
 | Table | One row per |
 |---|---|
@@ -43,8 +43,11 @@ with a comment on every table and column. Its format version is SQLite's
 | `earned_income` | Earned income by calendar year, for new RRSP room the next January |
 | `loan_details` | A loan's rate, payment, frequency and compounding |
 | `pace_assumptions` | Investing pace assumptions the user edited, including how many years the projection runs (one row; empty means the default) |
+| `categories` | Expense category: its group, name, and whether it is fixed or variable. A new database starts with a default set |
+| `expenses` | Expense: date, amount, category, and optionally a note and the account it was paid from |
 
-- Amounts are integer cents. Liabilities are the amount owed, as a positive number.
+- Amounts are integer cents. Liabilities are the amount owed, as a positive number. A refund is a negative expense.
+- Expenses never change balances or net worth, even with an account.
 - Dates are `YYYY-MM-DD` text.
 - An account's balance on any date is its latest recorded balance on or before that date.
 
@@ -77,8 +80,9 @@ there and point `SNOWBANK_DATA` at it.
 
 - **Everything, as JSON:** on the Import & export screen, or
   `GET /api/export`. Profile, accounts, check-ins with their balances and
-  money moved, imports, room starting points, loan details and savings pace assumptions.
-- **Every record, as CSV:** on the Import & export screen, or
+  money moved, imports, room starting points, loan details,
+  investing pace assumptions, expense categories and expenses.
+- **Balances and money moved, as CSV:** on the Import & export screen, or
   `GET /api/export/records.csv`. One row per balance or amount moved, in
   the long import layout ([`IMPORT.md`](IMPORT.md)), so it imports back as is.
 

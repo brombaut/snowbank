@@ -1,5 +1,7 @@
 //! The data folder: SQLite file, lock, backups, migrations.
 
+mod expenses;
+
 use chrono::NaiveDate;
 use engine::loans::{Compounding, Frequency, LoanDetails};
 use engine::pace::{AssetMix, SavedAssumptions};
@@ -35,6 +37,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0011_drop_room_source.sql"),
     include_str!("../migrations/0012_earned_income.sql"),
     include_str!("../migrations/0013_pace_years.sql"),
+    include_str!("../migrations/0014_expenses.sql"),
 ];
 
 pub struct Store {
