@@ -40,18 +40,21 @@ move items between the other lists as plans change.
 | 17 Dec 2026 | Sidebar in two groups: the views (Net worth, Investing pace, Contribution room) separated by a line from the pages where data goes in (Check-in, Accounts, Import & export); the sidebar stays in place while a page scrolls; Investing pace: the chart columns line up with the sheet, "So far this year" under the year's return; below 1700px wide the assumptions move under the projection, and the chart and sheet scroll sideways once a column would be too narrow for its numbers |
 | 17 Dec 2026 | Investing pace: each investment account under the sheet, marked with its colour, with its balance, put in and market growth for the recorded years and each year's change (none for projected years), put in and growth rows tinted in their series colour; negative market growth shows its minus sign |
 | 23 Dec 2026 | Investing pace: a Milestones panel (each $100k invested, $25k steps under $100k and larger ones from $2M): when it was reached, how long it took, put in and market growth, with the next three projected in the dollars of the day; the next one among the figures at the top, which wrap in narrower windows |
+| 24 Dec 2026 | Beta replanned: expense and pay records with history import, then the cash flow page, expense entry, spending and category targets; bank import and transaction-tracked accounts moved to after Beta |
 
 **Now**: Alpha in real use. Real net worth data goes in, and feedback is
 fixed as it comes.
 
 **Next**
-- Beta: transactions, bank file import, spending and cash flow.
+- Beta, in order: expenses, pay, cash flow, expense entry, spending,
+  category targets.
 - The tax engine, built and tested on its own while Beta is underway.
 
 **Later**
 - 1.0: planning from actuals (tax, QPP, OAS, projection, scenarios), and
   French; spousal RRSPs.
 - 1.1: budgeting.
+- Unscheduled: bank import and transaction-tracked accounts.
 - After 1.1: see the candidates at the end of this page.
 
 ## Thesis
@@ -102,30 +105,33 @@ changeable later:
 | Level | What the user records | What it enables |
 |---|---|---|
 | **Balance-only** | A balance at each check-in, plus money put in / taken out since the last check-in (for investment and registered accounts) | Net worth, savings pace, contribution room, contributions vs. market growth |
-| **Transaction-tracked** | Every transaction (entered, scheduled, or imported), plus the bank's balance at each check-in | Everything above, plus spending, cash flow, budgeting, reconciliation |
+| **Transaction-tracked** (after Beta) | Every transaction (entered, scheduled, or imported), plus the bank's balance at each check-in | Everything above, plus reconciliation with the bank |
 
-A user can run entirely on balance-only accounts (Alpha) and switch their
-chequing and credit cards to transaction-tracked when spending features
-arrive (Beta). On a switch, earlier history stays as balance snapshots
-and spending is counted only from the switch date.
+Every account is balance-only through Beta. Transaction-tracked accounts
+come with bank import (see After Beta); on a switch, earlier history
+stays as balance snapshots.
+
+**Expenses and pay are records of their own** (Beta). An expense has a
+date, an amount and a category, and optionally a note and the account it
+was paid from; a pay record has gross pay, taxable benefits, deductions,
+taxes and take-home. Neither changes a balance or net worth: balances
+come only from check-ins. So spending and cash flow work without
+tracking any account's transactions.
 
 **Savings is measured from balances.** Over any period, savings = change
 in net worth − market growth − property revaluation: money put into
 investments, cash that built up, and debt principal paid down. This works
 with balance-only accounts, so savings pace and planning never depend on
-tracking transactions. With income recorded, spending follows as
-income − savings, where income counts take-home pay, irregular income,
-and everything deposited into accounts straight from the paycheque (the
-user's and the employer's contributions).
+recording expenses. The **savings rate** is narrower: invested ÷ gross
+pay, where invested is the contributions to investment accounts, the
+employer's included, and gross pay includes taxable benefits. Cash left
+unspent doesn't count.
 
-**Contributions are recorded once.** A transfer from a
-transaction-tracked account into a balance-only account (chequing →
-TFSA) fills in that account's contribution at the next check-in, so the
-user never enters it twice. Money deposited straight from a paycheque —
-the user's group RRSP, DC pension, or VRSP contributions, and employer
-contributions (including to a DPSP, which only the employer can fund) —
-is a contribution too; once paycheques are set up (Beta), it's recorded
-from there instead of at check-in.
+**Contributions are recorded once**, in the check-in, including money
+deposited straight from a paycheque: the user's group RRSP, DC pension,
+or VRSP contributions, and employer contributions (including to a DPSP,
+which only the employer can fund). A pay record's deductions describe
+the paycheque; they never add a second contribution.
 
 **Contribution room belongs to the person, not the account.** Each
 person has one TFSA room, one RRSP deduction limit, and one FHSA
@@ -147,10 +153,6 @@ none. A withdrawal followed by a deposit elsewhere is a withdrawal and a
 contribution, not a transfer — the most common way to over-contribute to
 a TFSA — so the app flags it. RESPs have their own lifetime limit per
 beneficiary; RESP planning is Later.
-
-**Every transaction belongs to an account.** A quick-entered cash expense
-goes to a "Cash" account. This keeps balances, reconciliation, and
-spending consistent.
 
 **Transfers are not spending.** Moving money between the user's own
 accounts (a TFSA contribution, a credit-card payment, a loan payment's
@@ -234,9 +236,9 @@ each spring.
 | | Alpha (proof of concept) | Beta | 1.0 | 1.1 |
 |---|---|---|---|---|
 | Question it answers | Is the app worth opening instead of a spreadsheet? | Can it replace day-to-day spending tracking? | Does planning from actuals deliver? | Does budgeting keep the user ahead of irregular bills? |
-| Accounts | Balance-only | + Transaction-tracked | Same | Same |
-| Data in | Check-in, history import | + Quick entry, bank file import, scheduled transactions, reconciliation | + QPP statement, income streams | Same |
-| Views | Net worth, contribution room, contributions vs. growth, savings pace | + Spending, cash flow, savings rate, monthly category targets | + Full projection, scenarios, plan savings target | + Target types, sinking funds, rollover |
+| Accounts | Balance-only | Same | Same | Same |
+| Data in | Check-in, history import | + Expense and pay records, their history import, recurring bills | + QPP statement, income streams | Same |
+| Views | Net worth, contribution room, contributions vs. growth, savings pace | + Cash flow, savings rate, spending, monthly category targets | + Full projection, scenarios, plan savings target | + Target types, sinking funds, rollover |
 | Tax / benefits | None (room tracking only; projection is pre-tax) | Same | Federal + Québec tax, QPP, OAS, retirement withdrawals | Same |
 | Language | English | English | + French | Same |
 
@@ -403,124 +405,83 @@ trust the contribution room figures.
 
 ## Beta — spending and cash flow
 
-Adds transaction-tracked accounts, so the app can replace day-to-day
-expense tracking.
+Adds expenses and pay, so the app can replace day-to-day expense
+tracking. Built in this order; each step is useful on its own.
 
-### Setup additions
+### 1. Expenses
 
-- Switch accounts to transaction-tracked.
-- Income sources: paycheques (gross, deductions, take-home pay,
-  frequency) and irregular income (bonus, side income, tax refund or
-  balance owing). Paycheque deductions that go into accounts (group RRSP,
-  DC pension, VRSP) and employer contributions (including to a DPSP) are
-  captured as contributions to the right account, each counted against
-  its room pool or pension adjustment. DB pension contributions are a
-  deduction, not savings: they buy the pension income stream.
-- Expense categories: a default Canadian template with two levels
-  (group → category, e.g. Food → Groceries), editable; each category is
-  flagged fixed or variable.
+- **Expense records**: date, amount, category, optional note, optional
+  account. Listed, edited and deleted in the app.
+- **Categories** in two levels (group → category, e.g. Food →
+  Groceries), each flagged fixed or variable. A default Canadian set,
+  editable.
+- **History import**: one documented CSV layout. Preview before saving,
+  with rows worth a look flagged, not dropped (exact repeats, zero
+  amounts, categories not seen before); each import undoable as a batch.
+  Any other layout is converted once with a script or the user's own AI
+  agent, kept outside this repo.
 
-### Data in
+### 2. Pay
 
-- **Quick entry**: keyboard-fast forms for expenses, income, and
-  transfers on accounts that aren't imported (cash, or accounts kept by
-  hand); remembers recent categories and payees.
-- **Bank/card/brokerage file import**: CSV and OFX/QFX. Column mapping set
-  once per institution and remembered; the same screen also imports net
-  worth history in other layouts. Preview before commit; duplicates
-  detected and skipped; each import undoable as a batch.
-- **Scheduled transactions**: recurring items (rent, paycheques,
-  subscriptions, insurance). On accounts that aren't imported they post on
-  their date and are confirmed or edited; on imported accounts they show
-  only as upcoming items, and the import records the real transaction.
-- **One record per real transaction**: a transaction can arrive twice in
-  four ways, and each is handled — overlapping imports (duplicates
-  skipped), the two sides of a transfer in two imports (e.g. chequing →
-  TFSA, matched so they aren't counted twice), scheduled + imported
-  (scheduled items don't post on imported accounts), and quick entry +
-  imported (quick entry only on accounts that aren't imported).
-- **Reconciliation in the check-in**: transaction-tracked accounts appear
-  in the check-in too. The user enters the bank's balance, the app shows
-  the gap from its own balance, and the user finds the missing
-  transaction or records an adjustment.
-- **Split transactions**: one purchase across several categories (a
-  big-box receipt that's part groceries, part household).
-- **Payee cleanup and memory**: imported payee names are cleaned up by
-  user rules ("AMZN MKTP CA*2X…" → "Amazon"), and each payee remembers
-  its last category so the next import is pre-categorized.
-- **Review queue**: newly imported or scheduled transactions wait in a
-  queue to be approved one by one or in bulk; bulk categorization.
-- Memo field on every transaction.
+- **Pay records**: date, source, gross, taxable benefits, pre-tax
+  deductions, taxes, post-tax deductions, take-home. Entered or imported
+  the same way as expenses. Irregular income (bonus, side income, tax
+  refund) is a record too.
+- **Earned income** for next year's RRSP room is filled in from pay
+  records, and can still be entered by hand.
 
-### Features
+### 3. Cash flow
 
-**Spending**
-- By group and category; fixed vs. variable split.
-- Time filters (month, quarter, year, custom) and category drill-down.
-- Monthly totals and trends; searchable, sortable transaction list.
-- Transactions can be flagged **one-off** (a car repair, a wedding) so
-  they can be excluded from "typical" spending.
+- Per month: invested, savings rate, take-home and spending, compared
+  with earlier months.
+- Charts: invested by account, savings rate, take-home vs. spending; a
+  month-by-month sheet under them.
+- Invested comes from the contributions already recorded in check-ins.
 
-**Category targets** (simple budgeting)
-- Optional monthly target per category; budget vs. actual with drift
+### 4. Expense entry
+
+- A fast form for one expense after another, remembering recent
+  categories and notes.
+- **Recurring bills** (rent, insurance, subscriptions) fill themselves in
+  on their date, to be confirmed or edited.
+
+### 5. Spending
+
+- By group and category, fixed vs. variable, over a month, quarter, year
+  or custom range, with category drill-down and trends.
+- A searchable, sortable expense list.
+- **One-off** expenses (a car repair, a wedding) can be flagged and left
+  out of typical spending.
+- **Tags** across categories (a trip: its flights, food and hotels).
+
+### 6. Category targets
+
+- Optional monthly target per category; spending vs. target, with drift
   warnings mid-month.
-- Targets can be suggested from typical spending (average of recent
-  months, one-offs excluded), so the starting budget reflects reality.
-
-**Cash flow**
-- Income vs. spending per month.
-- Savings rate, defined as (take-home income + payroll contributions −
-  spending) ÷ (take-home income + payroll contributions), with transfers
-  excluded. Take-home income is pay after deductions plus irregular
-  income; payroll contributions are the user's own deductions into
-  accounts. Employer contributions are shown separately, not counted as
-  the user's savings (the savings pace still includes them, since they
-  grow with the rest).
-- Amount invested per month, by account.
-
-**Contribution room estimate**
-- Paycheques fill in earned income for next year's RRSP room (18%, up
-  to the annual limit, less the pension adjustment), so it no longer
-  needs entering by hand. The pension adjustment is estimated from
-  paycheque contributions for DPSP and DC plans, and entered from the T4
-  or pension statement for a DB plan.
+- Targets suggested from typical spending (average of recent months,
+  one-offs excluded).
 
 ### Stories
 
-- As a user, I log a cash expense in a few seconds with date, amount, and
-  category.
-- As a user, I drop my bank's CSV export into the app, map columns the
-  first time, preview, and import; next month it just works.
-- As a user, re-importing an overlapping file doesn't create duplicates,
-  and a bad import can be undone in one step.
-- As a user, my credit-card payment and TFSA contribution don't show up
-  as spending.
-- As a user, my rent and paycheque appear on schedule; on accounts I
-  import, the import records them and nothing is doubled.
-- As a user, during my check-in I see if an account doesn't match my bank
-  and fix the gap.
+- As a user, I import years of expenses and pay from my spreadsheet, see
+  what looks odd before saving, and can undo it in one step.
+- As a user, I see each month what share of my gross pay I invested, and
+  how that compares with the months before.
+- As a user, I log an expense in a few seconds.
+- As a user, my rent and other regular bills are filled in for me.
 - As a user, I can answer "what did I spend on food last quarter vs. the
-  same quarter last year?"
-- As a user, I split one receipt across groceries and household.
-- As a user, after the first month most imported transactions arrive
-  already categorized with readable payee names; I just approve them.
+  same quarter last year?" and "what did that trip cost in all?"
 - As a user, I set a monthly target for each category, starting from
   what I actually spend, and see mid-month where I'm drifting.
-- As a user, I see at a glance my net worth, this month's spending vs.
-  usual, and my savings rate.
-- As a user, my group RRSP deductions and employer match show up as
-  contributions without extra entry.
 
 **Done when**:
-- A synthetic user's three months of bank and card exports import
-  without duplicates; transfers are matched (including into a
-  balance-only account, counted once); a scheduled rent payment on an
-  imported account isn't doubled by the import; splits and payee rules
-  apply; a deliberately missing transaction shows up as a reconciliation
-  gap and is resolved; and spending, cash flow, savings rate with payroll
-  contributions, and budget vs. actual match a hand-checked calculation.
-- **Usage gate**: the app has replaced the previous spending tracker for
-  two months of real use.
+- A synthetic user's year of expenses and pay imports with the odd rows
+  flagged and can be undone; and monthly spending, invested, savings
+  rate, earned income for RRSP room, and spending vs. target match a
+  hand-checked calculation. Expenses and pay never change net worth.
+- **Usage gate**: imported history matches the monthly totals of the
+  tracker it came from, and the app has replaced that tracker for two
+  months of real use.
 
 ---
 
@@ -546,11 +507,11 @@ savings, balances) and from published sources where they don't (returns,
 inflation, indexation); the user can override any assumption.
 
 1. **Spending baseline**: typical annual spending, from the best data
-   available — 12 months or more of transaction-tracked spending, one-off
-   transactions excluded; otherwise 12 months or more of check-ins with
-   take-home income (from paycheque setup, or entered as an annual
-   figure), as income − savings, which works with balance-only accounts
-   and catches seasonal costs; otherwise the months available,
+   available — 12 months or more of recorded expenses, one-off expenses
+   excluded; otherwise 12 months or more of check-ins with take-home
+   income (from pay records, or entered as an annual figure), as
+   income − savings, which works with check-ins alone and catches
+   seasonal costs; otherwise the months available,
    annualized. With under 3 months of either, the user enters an
    estimate. The user can adjust any baseline.
 2. **Tax estimate**, federal + Québec, current and future years with
@@ -693,6 +654,26 @@ to assign every dollar (that mode is Later).
   calculation.
 - **Usage gate**: the app has been used for real budgeting for two
   months, with at least one irregular bill paid from a sinking fund.
+
+---
+
+## After Beta — bank import and tracked accounts
+
+Not scheduled. Worth building once entering expenses by hand is the
+bottleneck.
+
+- **Transaction-tracked accounts**, with the bank's balance entered at
+  check-in and the gap from the app's own balance shown and resolved.
+- **Bank/card file import**: CSV and OFX/QFX, column mapping remembered
+  per institution, duplicates skipped, undoable as a batch.
+- **Transfer matching**: the two sides of a transfer are one record, and
+  a transfer into an investment account fills in its contribution.
+- **Payee cleanup and memory**: readable payee names, each remembering
+  its last category.
+- **Review queue**: imported transactions approved one by one or in bulk.
+- **Split transactions**: one purchase across several categories.
+- **Pension adjustment** estimated from pay records for DPSP and DC
+  plans, entered from the T4 for a DB plan.
 
 ---
 
