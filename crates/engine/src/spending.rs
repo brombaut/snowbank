@@ -65,10 +65,13 @@ pub struct Spending {
     /// The month before, or the year before if it was recorded in full.
     pub previous_from: Option<NaiveDate>,
     pub previous_to: Option<NaiveDate>,
-    /// The months averaged: up to 12 before a month; a year's or all dates'
-    /// own months, without the current one.
+    /// The months averaged: those on the chart (every month, for all dates),
+    /// without the current one while it isn't over.
     pub average_from: Option<NaiveDate>,
     pub average_to: Option<NaiveDate>,
+    /// The average of those months in full, for the chart's line. The averages in
+    /// the figures count only the same days when a month isn't over.
+    pub month_average: Option<Cents>,
     pub total: Figures,
     pub fixed: Figures,
     pub variable: Figures,
@@ -124,30 +127,6 @@ pub fn spending(picked: &[&Expense], categories: &[Category], first: NaiveDate, 
         Period::All => None,
     }
     .filter(|p| p.0 >= first);
-    let averaged: Vec<Span> = match period {
-        Period::Month(_) => (1..=12).rev().map(|n| (from - Months::new(n), back(to, n))).filter(|s| s.0 >= first).collect(),
-        _ => {
-            let mut months = months_between(from.max(first), to);
-            if months.len() > 1 && months.last() == Some(&this) && today != month_end(today) {
-                months.pop();
-            }
-            months.into_iter().map(|m| (m, month_end(m))).collect()
-        }
-    };
-
-    let by_id: HashMap<i64, &Category> = categories.iter().map(|c| (c.id, c)).collect();
-    let sum = |span: Span, of: &dyn Fn(&Category) -> bool| {
-        Cents(picked.iter().filter(|e| (span.0..=span.1).contains(&e.date) && of(by_id[&e.category_id])).map(|e| e.cents.0).sum())
-    };
-    let figures = |of: &dyn Fn(&Category) -> bool| Figures {
-        amount: sum((from, end), of),
-        previous: previous.map(|p| sum(p, of)),
-        average: (!averaged.is_empty()).then(|| {
-            let (total, n) = (averaged.iter().map(|s| sum(*s, of).0).sum::<i64>(), averaged.len() as i64);
-            Cents((2 * total + n).div_euclid(2 * n))
-        }),
-    };
-
     let spans: Vec<Span> = match period {
         // The latest 12 months while the month is one of them, else its year.
         Period::Month(_) => {
@@ -162,6 +141,38 @@ pub fn spending(picked: &[&Expense], categories: &[Category], first: NaiveDate, 
     .map(|m| (m, month_end(m)))
     .chain((period == Period::All).then(|| (first.year()..=last.year()).map(|y| (jan1(y), jan1(y + 1) - Days::new(1)))).into_iter().flatten())
     .collect();
+    // The full months averaged: those on the chart with expenses, without the
+    // current one while it isn't over (unless it is all there is).
+    let mut full: Vec<Span> = match period {
+        Period::All => months_between(first, last_end).into_iter().map(|m| (m, month_end(m))).collect(),
+        _ => spans.iter().copied().filter(|s| s.0 >= first && s.0 <= last_end).collect(),
+    };
+    if full.len() > 1 && full.last().is_some_and(|s| s.0 == this) && today != month_end(today) {
+        full.pop();
+    }
+    if full.len() == 1 && full[0].0 == from && matches!(period, Period::Month(_)) {
+        full.clear(); // a month isn't compared with itself
+    }
+    // A month not over yet is compared with the same days of the others.
+    let averaged: Vec<Span> = match period {
+        Period::Month(_) if to < end => full.iter().map(|s| (s.0, s.1.min(s.0 + Days::new(to.day0().into())))).collect(),
+        _ => full.clone(),
+    };
+
+    let by_id: HashMap<i64, &Category> = categories.iter().map(|c| (c.id, c)).collect();
+    let sum = |span: Span, of: &dyn Fn(&Category) -> bool| {
+        Cents(picked.iter().filter(|e| (span.0..=span.1).contains(&e.date) && of(by_id[&e.category_id])).map(|e| e.cents.0).sum())
+    };
+    let per_month = |months: &[Span], of: &dyn Fn(&Category) -> bool| {
+        let (total, n) = (months.iter().map(|s| sum(*s, of).0).sum::<i64>(), months.len() as i64);
+        (n > 0).then(|| Cents((2 * total + n).div_euclid(2 * n)))
+    };
+    let figures = |of: &dyn Fn(&Category) -> bool| Figures {
+        amount: sum((from, end), of),
+        previous: previous.map(|p| sum(p, of)),
+        average: per_month(&averaged, of),
+    };
+
     let columns = spans
         .into_iter()
         .map(|s| {
@@ -194,8 +205,9 @@ pub fn spending(picked: &[&Expense], categories: &[Category], first: NaiveDate, 
         partial: to < end,
         previous_from: previous.map(|p| p.0),
         previous_to: previous.map(|p| p.1),
-        average_from: averaged.first().map(|s| s.0),
-        average_to: averaged.last().map(|s| s.1),
+        average_from: full.first().map(|s| s.0),
+        average_to: full.last().map(|s| s.1),
+        month_average: per_month(&full, &|_| true),
         total: figures(&|_| true),
         fixed: figures(&|c| c.fixed),
         variable: figures(&|c| !c.fixed),

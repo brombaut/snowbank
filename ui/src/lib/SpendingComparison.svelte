@@ -1,5 +1,5 @@
 <!-- Each group's spending in the period as a bar, with a mark at what it is
-     compared with: the monthly average for a month, the year before for a
+     compared with: the average month on the chart for a month, the year before for a
      year. A group opens to its categories. -->
 <script lang="ts">
   import type { Figures, Spending } from '../api';
@@ -11,6 +11,7 @@
   let toggled = $state<Record<string, boolean>>({});
   const isOpen = (g: string) => toggled[g] ?? startOpen;
 
+  const average = $derived(t(month && r.partial ? 'spending.average_so_far' : 'spending.average'));
   const basis = (f: Figures) => (month ? f.average : f.previous);
   const compared = $derived(basis(r.total) != null);
   const max = $derived(Math.max(1, ...r.groups.flatMap((g) => [g.figures.amount, basis(g.figures) ?? 0])));
@@ -37,7 +38,7 @@
 <section class="cfp-panel sheet">
   <header>
     <h2 class="cfp-heading">{t('spending.by_category')}</h2>
-    {#if compared}<span class="key"><i></i>{t(month ? 'spending.average' : 'spending.year_before')}</span>{/if}
+    {#if compared}<span class="key"><i></i>{month ? average : t('spending.year_before')}</span>{/if}
   </header>
   <table class="cfp-sheet">
     <thead>
@@ -46,7 +47,7 @@
         <th></th>
         <th class="r">{formatSpan(r.from, r.to)}</th>
         {#if r.previous_from && r.previous_to}<th class="r">{formatSpan(r.previous_from, r.previous_to)}</th>{/if}
-        {#if r.total.average != null}<th class="r">{t('spending.average')}</th>{/if}
+        {#if r.total.average != null}<th class="r">{average}</th>{/if}
         {#if compared}<th class="r">{t(month ? 'spending.vs_average' : 'spending.vs_year')}</th>{/if}
       </tr>
     </thead>

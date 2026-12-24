@@ -45,7 +45,7 @@
       marks: [
         Plot.barY(bars, Plot.stackY({ order: ['fixed', 'variable'] }, { x: 'col', y: 'v', z: 'part', fill: (d) => (d.part === 'fixed' ? fixed : variable), stroke: sheet, strokeWidth: 1 })),
         Plot.ruleY([0], { stroke: ink, strokeWidth: 2 }),
-        !years && r.total.average != null ? Plot.ruleY([r.total.average], { stroke: ink2, strokeWidth: 1.5, strokeDasharray: '6 4' }) : null,
+        !years && r.month_average != null ? Plot.ruleY([r.month_average], { stroke: ink2, strokeWidth: 1.5, strokeDasharray: '6 4' }) : null,
       ],
     };
   }
@@ -101,7 +101,7 @@
     <ul class="legend">
       <li><i class="sw fixed"></i>{t('import.fixed')}</li>
       <li><i class="sw variable"></i>{t('import.variable')}</li>
-      {#if !years && r.total.average != null}<li><i class="avg"></i>{t(r.partial && period.length === 7 ? 'spending.average_so_far' : 'spending.average')}</li>{/if}
+      {#if !years && r.month_average != null}<li><i class="avg"></i>{t('spending.average')}</li>{/if}
     </ul>
   </header>
   <!-- The sheet's column heads are the buttons for the keyboard. -->

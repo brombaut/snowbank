@@ -3939,7 +3939,7 @@
               "null"
             ],
             "format": "date",
-            "description": "The months averaged: up to 12 before a month; a year's or all dates'\nown months, without the current one."
+            "description": "The months averaged: those on the chart (every month, for all dates),\nwithout the current one while it isn't over."
           },
           "average_to": {
             "type": [
@@ -3967,6 +3967,17 @@
               "$ref": "#/components/schemas/GroupSpending"
             },
             "description": "Largest first."
+          },
+          "month_average": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Cents",
+                "description": "The average of those months in full, for the chart's line. The averages in\nthe figures count only the same days when a month isn't over."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "partial": {
             "type": "boolean",

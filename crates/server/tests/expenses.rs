@@ -253,17 +253,18 @@ async fn spending_compared_with_earlier_months() {
     };
     let f = |v: &Value| (v["amount"].as_i64().unwrap(), v["previous"].as_i64(), v["average"].as_i64());
 
-    // February: 1,900.00, against 1,300.00 in January and on average over
-    // February 2025 to January 2026.
+    // February: 1,900.00, against 1,300.00 in January. The average is over the
+    // full months on the chart, April 2025 to February 2026:
+    // (10 x 1,300.00 + 1,900.00) / 11 = 1,354.55.
     let feb = get("period=2026-02").await;
-    assert_eq!(f(&feb["total"]), (1_900_00, Some(1_300_00), Some(1_300_00)));
+    assert_eq!(f(&feb["total"]), (1_900_00, Some(1_300_00), Some(1_354_55)));
     assert_eq!(f(&feb["fixed"]), (1_000_00, Some(1_000_00), Some(1_000_00)));
-    assert_eq!(f(&feb["variable"]), (900_00, Some(300_00), Some(300_00)));
-    assert_eq!((&feb["partial"], &feb["average_from"], &feb["average_to"]), (&json!(false), &json!("2025-02-01"), &json!("2026-01-31")));
+    assert_eq!(f(&feb["variable"]), (900_00, Some(300_00), Some(354_55)));
+    assert_eq!((&feb["partial"], &feb["average_from"], &feb["average_to"]), (&json!(false), &json!("2025-04-01"), &json!("2026-02-28")));
     let groups: Vec<_> = feb["groups"].as_array().unwrap().iter().map(|g| (g["group"].as_str().unwrap(), f(&g["figures"]))).collect();
     assert_eq!(groups, vec![
         ("Home", (1_000_00, Some(1_000_00), Some(1_000_00))),
-        ("Travel", (600_00, Some(0), Some(0))),
+        ("Travel", (600_00, Some(0), Some(54_55))),
         ("Food", (300_00, Some(300_00), Some(300_00))),
     ]);
     // The chart keeps the latest 12 months: April 2025 to March 2026.
@@ -273,14 +274,18 @@ async fn spending_compared_with_earlier_months() {
 
     // March so far, to the 15th, against the first 15 days of the months before:
     // 1,000.00 + 100.00 each, and February's flight: 1,700.00.
-    // Average: (11 x 1,100.00 + 1,700.00) / 12 = 1,150.00.
+    // Average: (10 x 1,100.00 + 1,700.00) / 11 = 1,154.55. The chart's line
+    // is the same whichever month is chosen.
     let march = get("").await;
     assert_eq!((&march["from"], &march["to"], &march["partial"]), (&json!("2026-03-01"), &json!("2026-03-15"), &json!(true)));
-    assert_eq!(f(&march["total"]), (1_100_00, Some(1_700_00), Some(1_150_00)));
+    assert_eq!(f(&march["total"]), (1_100_00, Some(1_700_00), Some(1_154_55)));
+    for month in ["2025-06", "2026-01", "2026-02", "2026-03"] {
+        assert_eq!(get(&format!("period={month}")).await["month_average"], 1_354_55, "{month}");
+    }
     assert_eq!(march["previous_to"], "2026-02-15");
 
-    // The first month has nothing before it; the second has one month.
-    assert_eq!(f(&get("period=2024-11").await["total"]), (1_300_00, None, None));
+    // An older month shows its own year. The first month has none before it.
+    assert_eq!(f(&get("period=2024-11").await["total"]), (1_300_00, None, Some(1_300_00)));
     assert_eq!(f(&get("period=2024-12").await["total"]), (1_300_00, Some(1_300_00), Some(1_300_00)));
 
     // 2026 to 15 March: 1,300.00 + 1,900.00 + 1,100.00 = 4,300.00, against

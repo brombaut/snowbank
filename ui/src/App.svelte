@@ -13,15 +13,15 @@
 
   // Hash routes: #/, #/check-in, #/room, #/pace, #/expenses, #/accounts, #/import
   const pages = [
-    // Views first; below the rule, the pages where data goes in.
+    // By topic, a line before each group: what you have, what comes in and goes out, setup.
     { path: '', label: 'nav.net_worth', page: NetWorth },
     { path: 'pace', label: 'nav.pace', page: SavingsPace },
     { path: 'room', label: 'nav.room', page: Room },
-    { path: 'check-in', label: 'nav.check_in', page: CheckIn, entry: true },
-    { path: 'expenses', label: 'nav.expenses', page: Expenses },
-    { path: 'accounts', label: 'nav.accounts', page: Accounts },
+    { path: 'check-in', label: 'nav.check_in', page: CheckIn },
+    { path: 'expenses', label: 'nav.expenses', page: Expenses, group: true },
+    { path: 'accounts', label: 'nav.accounts', page: Accounts, group: true },
     { path: 'import', label: 'nav.import', page: Import },
-  ] satisfies { path: string; label: Key; page: unknown; entry?: boolean }[];
+  ] satisfies { path: string; label: Key; page: unknown; group?: boolean }[];
 
   let hash = $state(location.hash);
   const current = $derived(pages.find((p) => `#/${p.path}` === hash || (!p.path && !hash)) ?? pages[0]);
@@ -49,7 +49,7 @@
     <nav class="cfp-side">
       <div class="cfp-mark"><Logo /> Snowbank</div>
       {#each pages as p (p.path)}
-        {#if p.entry}<hr class="rule" />{/if}
+        {#if p.group}<hr class="rule" />{/if}
         <a class="cfp-nav" class:on={p === current} href={`#/${p.path}`} aria-current={p === current ? 'page' : undefined}>
           {t(p.label)}
         </a>

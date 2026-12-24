@@ -44,7 +44,8 @@ move items between the other lists as plans change.
 | 24 Dec 2026 | Expense and category records: categories in groups, fixed or variable, with an editable default set; stored, in the API and in the JSON export; no screen yet |
 | 24 Dec 2026 | Expense history import from a CSV file: a preview with the total, new categories and rows to check (zero amounts, repeats, expenses already recorded), undone as a whole; expenses export as CSV |
 | 24 Dec 2026 | Expenses page: a month, a year or all dates, by group or category, with the total and its fixed and variable parts; expenses added, edited and deleted in the sheet; categories and groups edited on their own view |
-| 24 Dec 2026 | Expenses page: spending by month as fixed and variable bars over a sheet, with the average; a month against the month before and the 12-month average, a year against the year before, in all and by group and category (the same days while a month or year isn't over); a group or category picked applies to all of it |
+| 24 Dec 2026 | Expenses page: spending by month as fixed and variable bars over a sheet, with the average; a month against the month before and the average of the months shown, a year against the year before, in all and by group and category (the same days while a month or year isn't over); a group or category picked applies to all of it |
+| 24 Dec 2026 | Sidebar grouped by topic: what you have (with Check-in), what comes in and goes out, setup |
 
 **Now**: Alpha in real use. Real net worth data goes in, and feedback is
 fixed as it comes.
