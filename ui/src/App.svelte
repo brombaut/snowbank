@@ -5,18 +5,20 @@
   import NetWorth from './pages/NetWorth.svelte';
   import CheckIn from './pages/CheckIn.svelte';
   import Accounts from './pages/Accounts.svelte';
+  import Expenses from './pages/Expenses.svelte';
   import FirstRun from './pages/FirstRun.svelte';
   import Import from './pages/Import.svelte';
   import SavingsPace from './pages/SavingsPace.svelte';
   import Room from './pages/Room.svelte';
 
-  // Hash routes: #/, #/check-in, #/room, #/pace, #/accounts, #/import
+  // Hash routes: #/, #/check-in, #/room, #/pace, #/expenses, #/accounts, #/import
   const pages = [
     // Views first; below the rule, the pages where data goes in.
     { path: '', label: 'nav.net_worth', page: NetWorth },
     { path: 'pace', label: 'nav.pace', page: SavingsPace },
     { path: 'room', label: 'nav.room', page: Room },
     { path: 'check-in', label: 'nav.check_in', page: CheckIn, entry: true },
+    { path: 'expenses', label: 'nav.expenses', page: Expenses },
     { path: 'accounts', label: 'nav.accounts', page: Accounts },
     { path: 'import', label: 'nav.import', page: Import },
   ] satisfies { path: string; label: Key; page: unknown; entry?: boolean }[];

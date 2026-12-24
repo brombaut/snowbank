@@ -4,6 +4,7 @@ export const locale = 'en-CA';
 const en = {
   'nav.net_worth': 'Net worth',
   'nav.check_in': 'Check-in',
+  'nav.expenses': 'Expenses',
   'nav.accounts': 'Accounts',
   'nav.room': 'Contribution room',
   'nav.pace': 'Investing pace',
@@ -87,6 +88,50 @@ const en = {
   'check_in.delete_yes': 'Delete check-in',
   'check_in.cancel': 'Cancel',
 
+  'expenses.title': 'Expenses',
+  'expenses.view.expenses': 'Expenses',
+  'expenses.view.categories': 'Categories',
+  'expenses.total': 'Total',
+  'expenses.date': 'Date',
+  'expenses.category': 'Category',
+  'expenses.note': 'Note',
+  'expenses.account': 'Account',
+  'expenses.no_account': 'No account',
+  'expenses.amount': 'Amount',
+  'expenses.period': 'Period',
+  'expenses.all_dates': 'All dates',
+  'expenses.all_categories': 'All categories',
+  'expenses.all_of': 'All of {name}',
+  'expenses.add': 'Add expense',
+  'expenses.done': 'Close',
+  'expenses.empty': 'No expenses recorded.',
+  'expenses.delete_confirm': 'Delete {category}, {amount}, on {date}?',
+  'expenses.delete_yes': 'Delete expense',
+  'spending.spent': 'Spent',
+  'spending.compared': 'Compared with {period}',
+  'spending.compared_average': 'Compared with average',
+  'spending.more': '{amount} more',
+  'spending.less': '{amount} less',
+  'spending.same': 'The same',
+  'spending.was': '{amount} spent',
+  'spending.average': 'Monthly average',
+  'spending.average_so_far': 'Average by the same day',
+  'spending.average_of': 'Average {amount}',
+  'spending.average_over': '{amount} a month, {period}',
+  'spending.average_days': '{amount} by day {day} of the month',
+  'spending.monthly': 'Monthly spending',
+  'spending.yearly': 'Yearly spending',
+  'spending.by_category': 'Spending by category',
+  'spending.year_before': 'Year before',
+  'spending.vs_average': 'Against average',
+  'spending.vs_year': 'Against year before',
+  'category.group': 'Group',
+  'category.name': 'Name',
+  'category.add': 'Add category',
+  'category.delete_confirm': 'Delete {name}?',
+  'category.delete_move': 'Delete {name} and move its expenses to:',
+  'category.delete_yes': 'Delete category',
+  'category.move_yes': 'Move and delete',
   'accounts.title': 'Accounts',
   'accounts.edit': 'Edit',
   'accounts.colour': 'Colour',
@@ -412,6 +457,18 @@ export function formatWhen(timestamp: string) {
 /** "Jan" */
 export function formatMonth(iso: string) {
   return parts(iso, { month: 'short' })('month');
+}
+/** "Nov 2026" for a whole month, "2026" for a whole year, "Jan 2026 – Nov 2026"
+ *  for several months, "1–24 Nov 2026" or "1 Jan – 24 Nov 2026" otherwise. */
+export function formatSpan(from: string, to: string) {
+  const lastDay = new Date(Date.UTC(Number(to.slice(0, 4)), Number(to.slice(5, 7)), 0)).getUTCDate();
+  if (!from.endsWith('-01') || Number(to.slice(8)) !== lastDay) {
+    if (from.slice(0, 7) === to.slice(0, 7)) return `${Number(from.slice(8))}–${formatDate(to)}`;
+    return `${from.slice(0, 4) === to.slice(0, 4) ? formatDayMonth(from) : formatDate(from)} – ${formatDate(to)}`;
+  }
+  if (from.slice(0, 7) === to.slice(0, 7)) return formatMonthYear(from);
+  if (from.slice(0, 4) === to.slice(0, 4) && from.slice(5, 7) === '01' && to.slice(5, 7) === '12') return from.slice(0, 4);
+  return `${formatMonthYear(from)} – ${formatMonthYear(to)}`;
 }
 /** "Jan 2026" */
 export function formatMonthYear(iso: string) {

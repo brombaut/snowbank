@@ -3,6 +3,7 @@
 pub mod expenses;
 pub mod pace;
 pub mod room;
+pub mod spending;
 pub mod loans;
 
 use chrono::NaiveDate;

@@ -227,3 +227,85 @@ async fn import_expense_history() {
     drop((app, copy));
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// November 2024 to 15 March 2026: rent of 1,000.00 on the 1st of each month,
+/// groceries of 100.00 on the 10th and 200.00 on the 20th, and one 600.00
+/// flight on 5 February 2026.
+#[tokio::test]
+async fn spending_compared_with_earlier_months() {
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+    let dir = std::env::temp_dir().join(format!("snowbank-spending-test-{}-{nanos}", std::process::id()));
+    let app = server::app(Store::open(&dir.join("data"), &dir.join("backups")).unwrap());
+    assert_eq!(call(&app, "GET", "/api/spending", None).await, (StatusCode::OK, Value::Null));
+
+    let mut text = String::from("date,amount,group,category\n2026-02-05,600,Travel,Flights and trains\n");
+    for (y, m) in (11..=12).map(|m| (2024, m)).chain((1..=12).map(|m| (2025, m))).chain((1..=3).map(|m| (2026, m))) {
+        text += &format!("{y}-{m:02}-01,1000,Home,Rent or mortgage\n{y}-{m:02}-10,100,Food,Groceries\n");
+        if (y, m) != (2026, 3) {
+            text += &format!("{y}-{m:02}-20,200,Food,Groceries\n");
+        }
+    }
+    assert_eq!(csv(&app, "/api/imports?layout=expenses", &text).await.0, StatusCode::CREATED);
+    let get = async |q: &str| {
+        let (s, r) = call(&app, "GET", &format!("/api/spending?as_of=2026-03-15&{q}"), None).await;
+        assert_eq!(s, StatusCode::OK, "{r}");
+        r
+    };
+    let f = |v: &Value| (v["amount"].as_i64().unwrap(), v["previous"].as_i64(), v["average"].as_i64());
+
+    // February: 1,900.00, against 1,300.00 in January and on average over
+    // February 2025 to January 2026.
+    let feb = get("period=2026-02").await;
+    assert_eq!(f(&feb["total"]), (1_900_00, Some(1_300_00), Some(1_300_00)));
+    assert_eq!(f(&feb["fixed"]), (1_000_00, Some(1_000_00), Some(1_000_00)));
+    assert_eq!(f(&feb["variable"]), (900_00, Some(300_00), Some(300_00)));
+    assert_eq!((&feb["partial"], &feb["average_from"], &feb["average_to"]), (&json!(false), &json!("2025-02-01"), &json!("2026-01-31")));
+    let groups: Vec<_> = feb["groups"].as_array().unwrap().iter().map(|g| (g["group"].as_str().unwrap(), f(&g["figures"]))).collect();
+    assert_eq!(groups, vec![
+        ("Home", (1_000_00, Some(1_000_00), Some(1_000_00))),
+        ("Travel", (600_00, Some(0), Some(0))),
+        ("Food", (300_00, Some(300_00), Some(300_00))),
+    ]);
+    // The chart keeps the latest 12 months: April 2025 to March 2026.
+    let columns = feb["columns"].as_array().unwrap();
+    assert_eq!((columns.len(), &columns[0]["from"], &columns[11]["from"]), (12, &json!("2025-04-01"), &json!("2026-03-01")));
+    assert_eq!((&columns[10]["fixed"], &columns[10]["variable"], &columns[10]["total"]), (&json!(1_000_00), &json!(900_00), &json!(1_900_00)));
+
+    // March so far, to the 15th, against the first 15 days of the months before:
+    // 1,000.00 + 100.00 each, and February's flight: 1,700.00.
+    // Average: (11 x 1,100.00 + 1,700.00) / 12 = 1,150.00.
+    let march = get("").await;
+    assert_eq!((&march["from"], &march["to"], &march["partial"]), (&json!("2026-03-01"), &json!("2026-03-15"), &json!(true)));
+    assert_eq!(f(&march["total"]), (1_100_00, Some(1_700_00), Some(1_150_00)));
+    assert_eq!(march["previous_to"], "2026-02-15");
+
+    // The first month has nothing before it; the second has one month.
+    assert_eq!(f(&get("period=2024-11").await["total"]), (1_300_00, None, None));
+    assert_eq!(f(&get("period=2024-12").await["total"]), (1_300_00, Some(1_300_00), Some(1_300_00)));
+
+    // 2026 to 15 March: 1,300.00 + 1,900.00 + 1,100.00 = 4,300.00, against
+    // 1,300.00 + 1,300.00 + 1,100.00 = 3,700.00 to 15 March 2025. The average
+    // leaves March out: 3,200.00 / 2.
+    let year = get("period=2026").await;
+    assert_eq!(f(&year["total"]), (4_300_00, Some(3_700_00), Some(1_600_00)));
+    assert_eq!(year["columns"].as_array().unwrap().iter().filter(|c| c["recorded"] == true).count(), 3);
+    // 2024 wasn't recorded in full, so 2025 isn't compared with it.
+    assert_eq!(f(&get("period=2025").await["total"]), (15_600_00, None, Some(1_300_00)));
+
+    // All dates, by year. A year read later, with nothing recorded after
+    // March, is compared to the end of March.
+    let all = get("period=all").await;
+    let years: Vec<_> = all["columns"].as_array().unwrap().iter().map(|c| c["total"].as_i64().unwrap()).collect();
+    assert_eq!(years, vec![2_600_00, 15_600_00, 4_300_00]);
+    let (_, later) = call(&app, "GET", "/api/spending?period=2026&as_of=2026-07-10", None).await;
+    assert_eq!((&later["to"], f(&later["total"])), (&json!("2026-03-31"), (4_300_00, Some(3_900_00), Some(1_433_33))));
+
+    // One group, or one category.
+    assert_eq!(f(&get("period=2026-02&group=food").await["total"]), (300_00, Some(300_00), Some(300_00)));
+    let rent = category(&app, "Home", "Rent or mortgage").await;
+    assert_eq!(f(&get(&format!("period=2026-02&category_id={rent}")).await["total"]), (1_000_00, Some(1_000_00), Some(1_000_00)));
+    assert_eq!(call(&app, "GET", "/api/spending?period=spring", None).await.0, StatusCode::BAD_REQUEST);
+
+    drop(app);
+    std::fs::remove_dir_all(&dir).unwrap();
+}

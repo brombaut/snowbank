@@ -9,6 +9,7 @@ use axum::response::Response;
 use chrono::NaiveDate;
 use engine::Cents;
 use engine::expenses::{Category, Expense};
+use engine::spending::{Period, Spending};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use storage::Store;
@@ -348,4 +349,45 @@ pub(crate) async fn export_expenses(State(s): State<AppState>) -> ApiResult<Resp
     }
     let today = chrono::Local::now().date_naive();
     Ok(attachment(format!("snowbank-expenses-{today}.csv"), "text/csv", w.into_inner().map_err(internal)?))
+}
+
+#[derive(Deserialize, IntoParams)]
+pub(crate) struct SpendingQuery {
+    /// A month (2026-11), a year (2026) or "all". Defaults to the latest month with expenses.
+    period: Option<String>,
+    /// Counts only this category group.
+    group: Option<String>,
+    /// Counts only this category.
+    category_id: Option<i64>,
+    /// Today, for a period not over yet. Defaults to the actual date.
+    as_of: Option<NaiveDate>,
+}
+
+/// Spending over a period, by month and by category, compared with the period
+/// before and the monthly average. Null when no expenses are recorded.
+#[utoipa::path(get, path = "/api/spending", params(SpendingQuery), responses((status = 200, body = Option<Spending>), (status = 400, body = ErrorBody)))]
+pub(crate) async fn spending(State(s): State<AppState>, Query(q): Query<SpendingQuery>) -> ApiResult<Json<Option<Spending>>> {
+    let store = s.lock().unwrap();
+    let (categories, expenses) = (store.categories()?, store.expenses(None, None, None)?);
+    // Newest first.
+    let (Some(last), Some(first)) = (expenses.first(), expenses.last()) else {
+        return Ok(Json(None));
+    };
+    let period = match q.period.as_deref() {
+        None => Period::Month(last.date),
+        Some("all") => Period::All,
+        Some(p) => match (NaiveDate::parse_from_str(&format!("{p}-01"), "%Y-%m-%d"), p.parse::<i32>()) {
+            (Ok(month), _) => Period::Month(month),
+            (_, Ok(year)) if (1900..=2200).contains(&year) => Period::Year(year),
+            _ => return Err(bad(format!("“{p}” is not a period; use a month (2026-11), a year (2026) or all."))),
+        },
+    };
+    let counted: HashSet<i64> = categories
+        .iter()
+        .filter(|c| q.category_id.is_none_or(|id| c.id == id) && q.group.as_deref().is_none_or(|g| same(&c.group, g)))
+        .map(|c| c.id)
+        .collect();
+    let picked: Vec<&Expense> = expenses.iter().filter(|e| counted.contains(&e.category_id)).collect();
+    let today = q.as_of.unwrap_or_else(|| chrono::Local::now().date_naive());
+    Ok(Json(Some(engine::spending::spending(&picked, &categories, first.date, last.date, period, today))))
 }

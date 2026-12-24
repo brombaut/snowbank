@@ -98,3 +98,26 @@ export const putDraft = (body: Draft) => call<Draft>('PUT', '/api/check-ins/draf
 export const deleteDraft = () => call<void>('DELETE', '/api/check-ins/draft');
 export const finishDraft = (preview: boolean) =>
   call<CheckInResult>('POST', `/api/check-ins/draft/finish${preview ? '?preview=true' : ''}`);
+
+export type Category = S['Category'];
+export type Expense = S['Expense'];
+export type ExpenseEntry = S['ExpenseEntry'];
+export const getCategories = () => call<Category[]>('GET', '/api/categories');
+export const addCategory = (body: S['NewCategory']) => call<Category>('POST', '/api/categories', body);
+export const updateCategory = (id: number, body: S['CategoryChanges']) => call<Category>('PATCH', `/api/categories/${id}`, body);
+export const renameGroup = (from: string, to: string) => call<Category[]>('POST', '/api/categories/rename-group', { from, to });
+export const deleteCategory = (id: number, moveTo: number | null) =>
+  call<void>('DELETE', `/api/categories/${id}${moveTo === null ? '' : `?move_to=${moveTo}`}`);
+export const getExpenses = () => call<Expense[]>('GET', '/api/expenses');
+export const addExpense = (body: ExpenseEntry) => call<Expense>('POST', '/api/expenses', body);
+export const updateExpense = (id: number, body: ExpenseEntry) => call<Expense>('PUT', `/api/expenses/${id}`, body);
+export const deleteExpense = (id: number) => call<void>('DELETE', `/api/expenses/${id}`);
+export type Spending = S['Spending'];
+export type Figures = S['Figures'];
+/** `period`: '' for all dates, '2026' or '2026-11'. `filter`: 'all', 'g:Food' or a category id. */
+export function getSpending(period: string, filter: string) {
+  const q = new URLSearchParams({ period: period || 'all' });
+  if (filter.startsWith('g:')) q.set('group', filter.slice(2));
+  else if (filter !== 'all') q.set('category_id', filter);
+  return call<Spending | null>('GET', `/api/spending?${q}`);
+}

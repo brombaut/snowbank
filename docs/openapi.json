@@ -1566,6 +1566,94 @@
         }
       }
     },
+    "/api/spending": {
+      "get": {
+        "tags": [
+          "expenses"
+        ],
+        "summary": "Spending over a period, by month and by category, compared with the period\nbefore and the monthly average. Null when no expenses are recorded.",
+        "operationId": "spending",
+        "parameters": [
+          {
+            "name": "period",
+            "in": "query",
+            "description": "A month (2026-11), a year (2026) or \"all\". Defaults to the latest month with expenses.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "group",
+            "in": "query",
+            "description": "Counts only this category group.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "category_id",
+            "in": "query",
+            "description": "Counts only this category.",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          },
+          {
+            "name": "as_of",
+            "in": "query",
+            "description": "Today, for a period not over yet. Defaults to the actual date.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Spending"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/status": {
       "get": {
         "tags": [],
@@ -1983,6 +2071,30 @@
               "string",
               "null"
             ]
+          }
+        }
+      },
+      "CategorySpending": {
+        "type": "object",
+        "required": [
+          "category_id",
+          "name",
+          "fixed",
+          "figures"
+        ],
+        "properties": {
+          "category_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "figures": {
+            "$ref": "#/components/schemas/Figures"
+          },
+          "fixed": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
           }
         }
       },
@@ -2479,6 +2591,40 @@
           }
         }
       },
+      "Figures": {
+        "type": "object",
+        "description": "What was spent in the period, and in the ones it is compared with.",
+        "required": [
+          "amount"
+        ],
+        "properties": {
+          "amount": {
+            "$ref": "#/components/schemas/Cents"
+          },
+          "average": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Cents",
+                "description": "Per month, over `average_from` to `average_to`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "previous": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Cents",
+                "description": "Over `previous_from` to `previous_to`; null when there is nothing to compare with."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "Flag": {
         "type": "object",
         "description": "Something to look at before saving. Doesn't block the save.",
@@ -2576,6 +2722,29 @@
           "to": {
             "type": "string",
             "description": "If this group exists already, the two are joined."
+          }
+        }
+      },
+      "GroupSpending": {
+        "type": "object",
+        "required": [
+          "group",
+          "figures",
+          "categories"
+        ],
+        "properties": {
+          "categories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CategorySpending"
+            },
+            "description": "Largest first."
+          },
+          "figures": {
+            "$ref": "#/components/schemas/Figures"
+          },
+          "group": {
+            "type": "string"
           }
         }
       },
@@ -3748,6 +3917,121 @@
             "format": "int32",
             "description": "Years to project, 1 to 60.",
             "minimum": 0
+          }
+        }
+      },
+      "Spending": {
+        "type": "object",
+        "required": [
+          "from",
+          "to",
+          "partial",
+          "total",
+          "fixed",
+          "variable",
+          "columns",
+          "groups"
+        ],
+        "properties": {
+          "average_from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "The months averaged: up to 12 before a month; a year's or all dates'\nown months, without the current one."
+          },
+          "average_to": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "columns": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SpendingColumn"
+            }
+          },
+          "fixed": {
+            "$ref": "#/components/schemas/Figures"
+          },
+          "from": {
+            "type": "string",
+            "format": "date"
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GroupSpending"
+            },
+            "description": "Largest first."
+          },
+          "partial": {
+            "type": "boolean",
+            "description": "True when the period isn't over, so it is compared with the same days\nof earlier ones."
+          },
+          "previous_from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "The month before, or the year before if it was recorded in full."
+          },
+          "previous_to": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "to": {
+            "type": "string",
+            "format": "date",
+            "description": "The last day compared: today in the current month, the end of the last\nmonth with expenses in a year still being recorded, else the period's end."
+          },
+          "total": {
+            "$ref": "#/components/schemas/Figures"
+          },
+          "variable": {
+            "$ref": "#/components/schemas/Figures"
+          }
+        }
+      },
+      "SpendingColumn": {
+        "type": "object",
+        "description": "One bar of the chart: a month, or a year when all dates are shown.",
+        "required": [
+          "from",
+          "to",
+          "recorded",
+          "fixed",
+          "variable",
+          "total"
+        ],
+        "properties": {
+          "fixed": {
+            "$ref": "#/components/schemas/Cents"
+          },
+          "from": {
+            "type": "string",
+            "format": "date"
+          },
+          "recorded": {
+            "type": "boolean",
+            "description": "False before the first month with expenses and after the last."
+          },
+          "to": {
+            "type": "string",
+            "format": "date"
+          },
+          "total": {
+            "$ref": "#/components/schemas/Cents"
+          },
+          "variable": {
+            "$ref": "#/components/schemas/Cents"
           }
         }
       },
