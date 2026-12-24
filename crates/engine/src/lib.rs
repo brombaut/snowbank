@@ -2,6 +2,7 @@
 
 pub mod expenses;
 pub mod pace;
+pub mod pay;
 pub mod room;
 pub mod spending;
 pub mod loans;
@@ -352,12 +353,14 @@ pub struct ImportBatch {
     pub imported_at: String,
     /// The file name, as given.
     pub name: String,
-    /// "wide", "long" or "expenses" (see docs/IMPORT.md).
+    /// "wide", "long", "expenses" or "pay" (see docs/IMPORT.md).
     pub layout: String,
     /// Number of check-ins it created.
     pub check_ins: i64,
     /// Number of expenses it created.
     pub expenses: i64,
+    /// Number of pay records it created.
+    pub pay: i64,
 }
 
 /// A check-in not yet saved: what an import produces.

@@ -1,7 +1,7 @@
 # Importing history
 
 Snowbank imports past balances from a CSV file in one of two layouts
-(wide and long), and past expenses in a third.
+(wide and long), past expenses in a third, and past pay in a fourth.
 There is no column mapping: a file in any other layout is converted once,
 with a script or an AI agent, using this page.
 
@@ -98,6 +98,38 @@ date,amount,group,category,note,type,account
   remove it from the file.
 - Undoing the import deletes its expenses, and the categories it added
   unless another expense uses them.
+
+## Pay layout
+
+One pay per row, or other income.
+
+```csv
+date,source,gross,taxable_benefits,pre_tax,taxes,post_tax,take_home,type
+2025-01-15,Acme pay,2500.00,40.00,125.00,650.00,15.00,1710.00,pay
+2025-04-28,Tax refund,820.00,,,,,,other
+```
+
+- Columns: `date`, `source` and `gross`, and optionally
+  `taxable_benefits`, `pre_tax`, `taxes`, `post_tax`, `take_home` and
+  `type`. Their order doesn't matter; any other column is refused. A blank
+  amount is zero.
+- `date` is the day it was paid; `source` is the employer, or where it
+  came from.
+- `gross` is before deductions and without taxable benefits, which are
+  taxed but not paid out (employer insurance premiums, say).
+- `pre_tax` is deducted before tax (a group RRSP), `taxes` is income tax,
+  QPP or CPP, EI and QPIP, and `post_tax` is deducted after tax
+  (insurance). All are positive.
+- `take_home` is the amount received. Left blank, it is `gross` less the
+  deductions and taxes.
+- `type` is `pay` for income from work (a salary, a bonus, side work),
+  which counts as gross pay and earned income, or `other` for anything
+  else (a tax refund, a gift). Blank is `pay`.
+- A group RRSP deduction or an employer contribution here doesn't add a
+  contribution: those are recorded in check-ins.
+- The preview lists the rows worth a look: no gross amount, a take-home
+  that doesn't add up, an exact repeat, or a pay already recorded. They
+  are all imported.
 
 ## Amounts
 

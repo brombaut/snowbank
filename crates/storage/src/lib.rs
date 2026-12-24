@@ -1,6 +1,7 @@
 //! The data folder: SQLite file, lock, backups, migrations.
 
 mod expenses;
+mod pay;
 
 use chrono::NaiveDate;
 use engine::loans::{Compounding, Frequency, LoanDetails};
@@ -39,6 +40,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0013_pace_years.sql"),
     include_str!("../migrations/0014_expenses.sql"),
     include_str!("../migrations/0015_expense_imports.sql"),
+    include_str!("../migrations/0016_pay.sql"),
 ];
 
 pub struct Store {
@@ -177,16 +179,17 @@ impl Store {
         let mut stmt = self.conn.prepare(
             "SELECT id, imported_at, name, layout,
                     (SELECT count(*) FROM check_ins WHERE import_batch_id = b.id),
-                    (SELECT count(*) FROM expenses WHERE import_batch_id = b.id)
+                    (SELECT count(*) FROM expenses WHERE import_batch_id = b.id),
+                    (SELECT count(*) FROM pay WHERE import_batch_id = b.id)
              FROM import_batches b ORDER BY id DESC",
         )?;
         stmt.query_map([], |r| {
-            Ok(ImportBatch { id: r.get(0)?, imported_at: r.get(1)?, name: r.get(2)?, layout: r.get(3)?, check_ins: r.get(4)?, expenses: r.get(5)? })
+            Ok(ImportBatch { id: r.get(0)?, imported_at: r.get(1)?, name: r.get(2)?, layout: r.get(3)?, check_ins: r.get(4)?, expenses: r.get(5)?, pay: r.get(6)? })
         })?
         .collect()
     }
 
-    /// Undoes an import: deletes its check-ins or expenses, the categories it
+    /// Undoes an import: deletes its check-ins, expenses or pay, the categories it
     /// added that no other expense uses, and the batch. Returns false if there
     /// is no such import.
     pub fn delete_import(&mut self, id: i64) -> Result<bool> {
@@ -196,6 +199,7 @@ impl Store {
         tx.execute(&format!("DELETE FROM movements WHERE check_in_id IN ({owned})"), [id])?;
         tx.execute(&format!("DELETE FROM balances WHERE check_in_id IN ({owned})"), [id])?;
         tx.execute("DELETE FROM check_ins WHERE import_batch_id = ?1", [id])?;
+        tx.execute("DELETE FROM pay WHERE import_batch_id = ?1", [id])?;
         tx.execute("DELETE FROM expenses WHERE import_batch_id = ?1", [id])?;
         tx.execute("DELETE FROM categories WHERE import_batch_id = ?1 AND id NOT IN (SELECT category_id FROM expenses)", [id])?;
         tx.execute("UPDATE categories SET import_batch_id = NULL WHERE import_batch_id = ?1", [id])?;

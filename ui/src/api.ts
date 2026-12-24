@@ -81,7 +81,7 @@ export const getLoans = () => call<Payoff[]>('GET', '/api/loans');
 export const setLoan = (id: number, body: LoanDetails) => call<LoanDetails>('PUT', `/api/accounts/${id}/loan`, body);
 export const setDataFolder = (path: string) => call<Status>('PUT', '/api/data-folder', { path });
 export const getImports = () => call<ImportBatch[]>('GET', '/api/imports');
-export type Layout = 'wide' | 'long' | 'expenses';
+export type Layout = 'wide' | 'long' | 'expenses' | 'pay';
 export async function importHistory(layout: Layout, name: string, csv: string, preview: boolean): Promise<ImportResult> {
   const q = new URLSearchParams({ layout, name, preview: String(preview) });
   const res = await fetch(`/api/imports?${q}`, { method: 'POST', headers: { 'content-type': 'text/csv' }, body: csv });
@@ -121,3 +121,12 @@ export function getSpending(period: string, filter: string) {
   else if (filter !== 'all') q.set('category_id', filter);
   return call<Spending | null>('GET', `/api/spending?${q}`);
 }
+
+export type Pay = S['Pay'];
+export type PayEntry = S['PayEntry'];
+export type YearPay = S['YearPay'];
+export const getPay = () => call<Pay[]>('GET', '/api/pay');
+export const getPayYears = () => call<YearPay[]>('GET', '/api/pay/years');
+export const addPay = (body: PayEntry) => call<Pay>('POST', '/api/pay', body);
+export const updatePay = (id: number, body: PayEntry) => call<Pay>('PUT', `/api/pay/${id}`, body);
+export const deletePay = (id: number) => call<void>('DELETE', `/api/pay/${id}`);

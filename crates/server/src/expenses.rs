@@ -321,6 +321,7 @@ pub(crate) fn import_expenses(store: &mut Store, text: &str, q: ImportQuery) -> 
         from: expenses.iter().map(|e| e.date).min(),
         to: expenses.iter().map(|e| e.date).max(),
         flags: vec![],
+        pay: None,
         expenses: Some(ExpenseImport { count: expenses.len(), total: sum(&mut expenses.iter().map(|e| e.cents)), new_categories, rows }),
     };
     if q.preview {

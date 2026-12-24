@@ -8,10 +8,11 @@
   import Expenses from './pages/Expenses.svelte';
   import FirstRun from './pages/FirstRun.svelte';
   import Import from './pages/Import.svelte';
+  import Pay from './pages/Pay.svelte';
   import SavingsPace from './pages/SavingsPace.svelte';
   import Room from './pages/Room.svelte';
 
-  // Hash routes: #/, #/check-in, #/room, #/pace, #/expenses, #/accounts, #/import
+  // Hash routes: #/, #/check-in, #/room, #/pace, #/expenses, #/pay, #/accounts, #/import
   const pages = [
     // By topic, a line before each group: what you have, what comes in and goes out, setup.
     { path: '', label: 'nav.net_worth', page: NetWorth },
@@ -19,6 +20,7 @@
     { path: 'room', label: 'nav.room', page: Room },
     { path: 'check-in', label: 'nav.check_in', page: CheckIn },
     { path: 'expenses', label: 'nav.expenses', page: Expenses, group: true },
+    { path: 'pay', label: 'nav.pay', page: Pay },
     { path: 'accounts', label: 'nav.accounts', page: Accounts, group: true },
     { path: 'import', label: 'nav.import', page: Import },
   ] satisfies { path: string; label: Key; page: unknown; group?: boolean }[];

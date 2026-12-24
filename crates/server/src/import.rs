@@ -1,8 +1,9 @@
-//! History import: the wide, long and expenses CSV layouts documented in docs/IMPORT.md.
+//! History import: the wide, long, expenses and pay CSV layouts documented in docs/IMPORT.md.
 
 use crate::expenses::same;
 use chrono::NaiveDate;
 use engine::expenses::{Category, Expense};
+use engine::pay::{Pay, PayKind};
 use engine::{Account, AccountBalance, Cents, Movement, MovementKind, NewCheckIn};
 use std::collections::{BTreeMap, HashMap};
 
@@ -207,6 +208,51 @@ pub fn long(text: &str, accounts: &[Account]) -> Result<Parsed, String> {
     Ok(by_date.into_values().collect())
 }
 
+/// Finds the columns named in the header. An unknown one is refused, so that a
+/// misspelled one isn't lost.
+fn columns<const N: usize>(rdr: &mut csv::Reader<&[u8]>, names: [&str; N], required: &[&str]) -> Result<[Option<usize>; N], String> {
+    let headers = rdr.headers().map_err(|e| e.to_string())?;
+    let mut at = [None; N];
+    for (i, h) in headers.iter().enumerate() {
+        let Some(c) = names.iter().position(|c| c.eq_ignore_ascii_case(h)) else {
+            return Err(format!("“{h}” is not a column of this layout ({}).", names.join(", ")));
+        };
+        if at[c].replace(i).is_some() {
+            return Err(format!("“{h}” appears twice in the header."));
+        }
+    }
+    if required.iter().any(|r| at[names.iter().position(|n| n == r).expect("a column")].is_none()) {
+        let (last, rest) = required.split_last().expect("some are required");
+        return Err(format!("The header must have the columns {} and {last}.", rest.join(", ")));
+    }
+    Ok(at)
+}
+
+/// The line each record starts on in the file, as a quoted cell can run over
+/// several. Counted here because csv's own count is off after \r\n and blank lines.
+struct Lines<'a> {
+    text: &'a [u8],
+    row: usize,
+    counted: usize,
+}
+
+impl Lines<'_> {
+    fn new(text: &str) -> Lines<'_> {
+        Lines { text: text.as_bytes(), row: 1, counted: 0 }
+    }
+
+    /// Call for each record in turn.
+    fn row(&mut self, record: &csv::StringRecord) -> usize {
+        let mut start = record.position().map_or(0, |p| p.byte() as usize);
+        start += self.text[start..].iter().take_while(|b| matches!(b, b'\r' | b'\n')).count();
+        self.row += self.text[self.counted..start].iter().filter(|b| **b == b'\n').count();
+        self.counted = start;
+        self.row
+    }
+}
+
+const EXPENSE_COLUMNS: [&str; 7] = ["date", "amount", "group", "category", "note", "type", "account"];
+
 /// Parsed expenses, in file order.
 #[derive(Default)]
 pub struct ParsedExpenses {
@@ -219,23 +265,9 @@ pub struct ParsedExpenses {
 /// Expenses: one per row, with columns `date`, `amount`, `group`, `category`,
 /// and optional `note`, `type` (fixed or variable) and `account`.
 pub fn expenses(text: &str, accounts: &[Account], categories: &[Category]) -> Result<ParsedExpenses, String> {
-    const COLUMNS: [&str; 7] = ["date", "amount", "group", "category", "note", "type", "account"];
     let text = text.trim_start_matches('\u{feff}');
     let mut rdr = reader(text);
-    let headers = rdr.headers().map_err(|e| e.to_string())?.clone();
-    let mut at = [None; COLUMNS.len()];
-    for (i, h) in headers.iter().enumerate() {
-        // An unknown column is refused, so that a misspelled one isn't lost.
-        let Some(c) = COLUMNS.iter().position(|c| c.eq_ignore_ascii_case(h)) else {
-            return Err(format!("“{h}” is not a column of this layout (date, amount, group, category, note, type, account)."));
-        };
-        if at[c].replace(i).is_some() {
-            return Err(format!("“{h}” appears twice in the header."));
-        }
-    }
-    if at[..4].contains(&None) {
-        return Err("The header must have the columns date, amount, group and category.".into());
-    }
+    let at = columns(&mut rdr, EXPENSE_COLUMNS, &["date", "amount", "group", "category"])?;
 
     let mut out = ParsedExpenses::default();
     // Lowercase group and category -> id, and lowercase group -> its spelling.
@@ -248,15 +280,10 @@ pub fn expenses(text: &str, accounts: &[Account], categories: &[Category]) -> Re
     // The type given for each new category, with its row.
     let mut types: HashMap<i64, (usize, bool)> = HashMap::new();
     let mut unknown: Vec<String> = vec![];
-    let (mut row, mut counted) = (1, 0);
+    let mut lines = Lines::new(text);
     for record in rdr.records() {
         let record = record.map_err(|e| e.to_string())?;
-        // The line in the file, as a note can run over several. Counted here
-        // because csv's own count is off after \r\n and blank lines.
-        let mut start = record.position().map_or(0, |p| p.byte() as usize);
-        start += text.as_bytes()[start..].iter().take_while(|b| matches!(b, b'\r' | b'\n')).count();
-        row += text.as_bytes()[counted..start].iter().filter(|b| **b == b'\n').count();
-        counted = start;
+        let row = lines.row(&record);
         let [date, amount, group, category, note, kind, account] = at.map(|i| i.and_then(|i| record.get(i)).unwrap_or(""));
         let date = parse_date(row, date)?;
         let cents = parse_amount(amount).ok_or_else(|| format!("Row {row}: “{amount}” is not an amount."))?;
@@ -304,6 +331,38 @@ pub fn expenses(text: &str, accounts: &[Account], categories: &[Category]) -> Re
     }
     if !unknown.is_empty() {
         return Err(format!("These accounts aren't in Snowbank: {}. Add them first, or leave the account blank.", unknown.join(", ")));
+    }
+    Ok(out)
+}
+
+pub const PAY_COLUMNS: [&str; 9] = ["date", "source", "gross", "taxable_benefits", "pre_tax", "taxes", "post_tax", "take_home", "type"];
+
+/// Pay: one per row, with columns `date`, `source`, `gross`, and optional
+/// `taxable_benefits`, `pre_tax`, `taxes`, `post_tax`, `take_home` and `type`
+/// (pay or other). Each comes with its file row, in file order.
+pub fn pay(text: &str) -> Result<Vec<(usize, Pay)>, String> {
+    let text = text.trim_start_matches('\u{feff}');
+    let mut rdr = reader(text);
+    let at = columns(&mut rdr, PAY_COLUMNS, &["date", "source", "gross"])?;
+    let mut lines = Lines::new(text);
+    let mut out = vec![];
+    for record in rdr.records() {
+        let record = record.map_err(|e| e.to_string())?;
+        let row = lines.row(&record);
+        let [date, source, gross, benefits, pre_tax, taxes, post_tax, take_home, kind] = at.map(|i| i.and_then(|i| record.get(i)).unwrap_or(""));
+        let date = parse_date(row, date)?;
+        if source.is_empty() {
+            return Err(format!("Row {row}: pay needs a source, such as the employer."));
+        }
+        let amount = |s: &str| parse_amount(s).ok_or_else(|| format!("Row {row}: “{s}” is not an amount."));
+        let or_zero = |s: &str| if s.is_empty() { Ok(Cents(0)) } else { amount(s) };
+        let (gross, pre_tax, taxes, post_tax) = (amount(gross)?, or_zero(pre_tax)?, or_zero(taxes)?, or_zero(post_tax)?);
+        let kind = match kind.to_lowercase().as_str() {
+            "" => PayKind::Pay,
+            k => PayKind::parse(k).ok_or_else(|| format!("Row {row}: “{kind}” is not a type (pay or other)."))?,
+        };
+        let take_home = if take_home.is_empty() { engine::pay::take_home(gross, pre_tax, taxes, post_tax) } else { amount(take_home)? };
+        out.push((row, Pay { id: 0, date, source: source.to_owned(), kind, gross, taxable_benefits: or_zero(benefits)?, pre_tax, taxes, post_tax, take_home }));
     }
     Ok(out)
 }

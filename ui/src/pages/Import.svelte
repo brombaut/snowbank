@@ -3,6 +3,7 @@
   import { data, run } from '../data.svelte';
   import { formatAmount, formatDate, formatWhen, t } from '../i18n';
   import Amount from '../lib/Amount.svelte';
+  import PayYears from '../lib/PayYears.svelte';
   import Tri from '../lib/Tri.svelte';
 
   let layout = $state<Layout>('wide');
@@ -15,6 +16,7 @@
     wide: 'date,TFSA,TFSA [in],TFSA [out],Chequing,Visa',
     long: 'date,account,record,amount,counterpart',
     expenses: 'date,amount,group,category,note,type,account',
+    pay: 'date,source,gross,taxable_benefits,pre_tax,taxes,post_tax,take_home,type',
   };
 
   async function choose(e: Event) {
@@ -39,13 +41,19 @@
       const r = await importHistory(layout, name, text, false);
       done = r.expenses
         ? t('import.done_expenses', { name, count: r.expenses.count })
-        : t('import.done', { name, check_ins: r.check_ins });
+        : r.pay
+          ? t('import.done_pay', { name, count: r.pay.count })
+          : t('import.done', { name, check_ins: r.check_ins });
       [file, preview] = [null, null];
     });
   }
 
   const records = (i: ImportBatch) =>
-    i.layout === 'expenses' ? t('import.expense_count', { count: i.expenses }) : t('import.check_ins', { count: i.check_ins });
+    i.layout === 'expenses'
+      ? t('import.expense_count', { count: i.expenses })
+      : i.layout === 'pay'
+        ? t('import.pay_count', { count: i.pay })
+        : t('import.check_ins', { count: i.check_ins });
 </script>
 
 <header class="cfp-pagehead">
@@ -58,7 +66,7 @@
   <div class="cfp-pad form">
     <fieldset class="cfp-field">
       <legend class="cfp-label">{t('import.layout')}</legend>
-      {#each ['wide', 'long', 'expenses'] as const as l (l)}
+      {#each ['wide', 'long', 'expenses', 'pay'] as const as l (l)}
         <label class="choice">
           <input type="radio" name="layout" value={l} bind:group={layout} onchange={() => (preview = null)} />
           <span>{t(`import.${l}`)}</span>
@@ -140,6 +148,39 @@
         </div>
       </div>
     {/if}
+  {:else if preview?.pay}
+    {@const p = preview.pay}
+    <div class="cfp-pad notes">
+      <p>{t('import.result_pay', { count: p.count, from: formatDate(preview.from!), to: formatDate(preview.to!) })}</p>
+    </div>
+    <div class="part"><PayYears years={p.years} /></div>
+    {#if p.rows.length}
+      <div class="part">
+        <h2 class="cfp-heading cfp-pad">{t('import.rows')}</h2>
+        <div class="scroll">
+          <table class="cfp-sheet">
+            <thead>
+              <tr class="hdr">
+                <th class="r">{t('import.col.row')}</th><th>{t('pay.date')}</th><th>{t('pay.source')}</th>
+                <th class="r">{t('pay.gross')}</th><th class="r">{t('pay.take_home')}</th><th>{t('import.col.reason')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {#each p.rows as r (r.row)}
+                <tr>
+                  <td class="r cfp-num">{r.row}</td>
+                  <td>{formatDate(r.date)}</td>
+                  <td>{r.source}</td>
+                  <td class="r"><Amount cents={r.gross} /></td>
+                  <td class="r"><Amount cents={r.take_home} /></td>
+                  <td>{r.reasons.map((x) => t(`import.reason.${x}`)).join(', ')}</td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    {/if}
   {:else if preview}
     <div class="cfp-pad notes">
       <p>
@@ -168,6 +209,10 @@
   <div class="cfp-pad export">
     <a class="cfp-btn" href="/api/export/expenses.csv" download>{t('export.expenses')}</a>
     <span class="cfp-caption">{t('export.expenses_caption')}</span>
+  </div>
+  <div class="cfp-pad export">
+    <a class="cfp-btn" href="/api/export/pay.csv" download>{t('export.pay')}</a>
+    <span class="cfp-caption">{t('export.pay_caption')}</span>
   </div>
   <div class="cfp-pad export">
     <a class="cfp-btn" href="/api/export" download>{t('export.json')}</a>

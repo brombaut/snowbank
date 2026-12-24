@@ -2,6 +2,7 @@
 
 mod expenses;
 mod import;
+mod pay;
 pub mod settings;
 
 use axum::extract::rejection::JsonRejection;
@@ -43,6 +44,7 @@ pub fn app(store: Store) -> Router {
         .route("/api/loans", get(list_loans))
         .route("/api/export", get(export_json))
         .route("/api/export/records.csv", get(export_csv))
+        .route("/api/export/pay.csv", get(pay::export_pay))
         .route("/api/export/expenses.csv", get(expenses::export_expenses))
         .route("/api/accounts/{id}/loan", axum::routing::put(set_loan))
         .route("/api/room", get(room))
@@ -54,6 +56,9 @@ pub fn app(store: Store) -> Router {
         .route("/api/expenses", get(expenses::list_expenses).post(expenses::add_expense))
         .route("/api/spending", get(expenses::spending))
         .route("/api/expenses/{id}", axum::routing::put(expenses::update_expense).delete(expenses::delete_expense))
+        .route("/api/pay", get(pay::list_pay).post(pay::add_pay))
+        .route("/api/pay/years", get(pay::pay_years))
+        .route("/api/pay/{id}", axum::routing::put(pay::update_pay).delete(pay::delete_pay))
         .route("/api/status", get(status))
         .route("/api/data-folder", axum::routing::put(set_data_folder))
         .route("/api/openapi.json", get(|| async { Json(ApiDoc::openapi()) }))
@@ -65,7 +70,7 @@ pub fn app(store: Store) -> Router {
 #[derive(OpenApi)]
 #[openapi(
     info(title = "Snowbank API", description = "Local API of a Snowbank server. Amounts are integer cents; dates are YYYY-MM-DD."),
-    paths(list_accounts, add_account, update_account, list_check_ins, add_check_in, get_draft, put_draft, delete_draft, finish_draft, delete_check_in, list_imports, add_import, delete_import, net_worth, change, history, pace, get_pace_assumptions, put_pace_assumptions, get_profile, put_profile, list_loans, set_loan, export_json, export_csv, expenses::export_expenses, room, list_room_starts, add_room_start, delete_room_start, expenses::list_categories, expenses::add_category, expenses::update_category, expenses::rename_group, expenses::delete_category, expenses::list_expenses, expenses::add_expense, expenses::update_expense, expenses::delete_expense, expenses::spending, status, set_data_folder)
+    paths(list_accounts, add_account, update_account, list_check_ins, add_check_in, get_draft, put_draft, delete_draft, finish_draft, delete_check_in, list_imports, add_import, delete_import, net_worth, change, history, pace, get_pace_assumptions, put_pace_assumptions, get_profile, put_profile, list_loans, set_loan, export_json, export_csv, expenses::export_expenses, room, list_room_starts, add_room_start, delete_room_start, expenses::list_categories, expenses::add_category, expenses::update_category, expenses::rename_group, expenses::delete_category, expenses::list_expenses, expenses::add_expense, expenses::update_expense, expenses::delete_expense, expenses::spending, pay::list_pay, pay::pay_years, pay::add_pay, pay::update_pay, pay::delete_pay, pay::export_pay, status, set_data_folder)
 )]
 pub struct ApiDoc;
 
@@ -521,7 +526,7 @@ async fn finish_draft(State(s): State<AppState>, Query(q): Query<PreviewQuery>) 
 
 #[derive(Deserialize, IntoParams)]
 struct ImportQuery {
-    /// "wide", "long" or "expenses" (see docs/IMPORT.md).
+    /// "wide", "long", "expenses" or "pay" (see docs/IMPORT.md).
     layout: String,
     /// The file name, to recognise the import later.
     name: Option<String>,
@@ -545,10 +550,12 @@ struct ImportResult {
     flags: Vec<Flag>,
     /// For the expenses layout; null otherwise.
     expenses: Option<expenses::ExpenseImport>,
+    /// For the pay layout; null otherwise.
+    pay: Option<pay::PayImport>,
 }
 
-/// Imports history from a CSV file (the request body), in the wide, long
-/// or expenses layout. The accounts must exist already; the expenses layout
+/// Imports history from a CSV file (the request body), in the wide, long,
+/// expenses or pay layout. The accounts must exist already; the expenses layout
 /// adds the categories it needs. With `preview=true`, checks the
 /// file and returns the result without saving.
 #[utoipa::path(post, path = "/api/imports", params(ImportQuery),
@@ -563,11 +570,14 @@ async fn add_import(State(s): State<AppState>, Query(q): Query<ImportQuery>, tex
     if q.layout == "expenses" {
         return expenses::import_expenses(&mut store, &text, q);
     }
+    if q.layout == "pay" {
+        return pay::import_pay(&mut store, &text, q);
+    }
     let accounts = store.accounts()?;
     let parsed = match q.layout.as_str() {
         "wide" => import::wide(&text, &accounts),
         "long" => import::long(&text, &accounts),
-        other => Err(format!("“{other}” is not a layout; use wide, long or expenses.")),
+        other => Err(format!("“{other}” is not a layout; use wide, long, expenses or pay.")),
     }
     .map_err(bad)?;
     if parsed.is_empty() {
@@ -602,6 +612,7 @@ async fn add_import(State(s): State<AppState>, Query(q): Query<ImportQuery>, tex
         to: check_ins.last().map(|c| c.date),
         flags,
         expenses: None,
+        pay: None,
     };
     if q.preview {
         return Ok((StatusCode::OK, Json(res)));
@@ -618,7 +629,7 @@ async fn list_imports(State(s): State<AppState>) -> ApiResult<Json<Vec<ImportBat
     Ok(Json(s.lock().unwrap().imports()?))
 }
 
-/// Undoes an import: deletes the check-ins or expenses it created, and the
+/// Undoes an import: deletes the check-ins, expenses or pay it created, and the
 /// categories it added that no other expense uses.
 #[utoipa::path(delete, path = "/api/imports/{id}", responses(
     (status = 204, description = "Undone"),
@@ -891,6 +902,8 @@ struct Export {
     categories: Vec<Category>,
     /// Newest first.
     expenses: Vec<Expense>,
+    /// Newest first.
+    pay: Vec<engine::pay::Pay>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -920,6 +933,7 @@ async fn export_json(State(s): State<AppState>) -> ApiResult<Response> {
         pace_assumptions: store.pace_assumptions()?,
         categories: store.categories()?,
         expenses: store.expenses(None, None, None)?,
+        pay: store.pay()?,
     };
     let today = chrono::Local::now().date_naive();
     Ok(attachment(format!("snowbank-export-{today}.json"), "application/json", serde_json::to_vec_pretty(&export).expect("serializable")))
