@@ -159,6 +159,12 @@ async fn import_expense_history() {
     ]));
     let flagged = |e: &Value| e["rows"].as_array().unwrap().iter().map(|r| (r["row"].as_u64().unwrap(), r["reasons"].clone())).collect::<Vec<_>>();
     assert_eq!(flagged(e), vec![(6, json!(["repeat"])), (7, json!(["zero"]))]);
+    // The same rows with Windows line endings, and one further on after a blank line.
+    let windows = format!("\u{feff}{}", HISTORY.replace('\n', "\r\n"));
+    let (_, p) = csv(&app, "/api/imports?layout=expenses&preview=true", &windows).await;
+    assert_eq!(flagged(&p["expenses"]), vec![(6, json!(["repeat"])), (7, json!(["zero"]))]);
+    let (_, p) = csv(&app, "/api/imports?layout=expenses&preview=true", &windows.replace("2025-01-09", "\r\n2025-01-09")).await;
+    assert_eq!(flagged(&p["expenses"]), vec![(6, json!(["repeat"])), (8, json!(["zero"]))]);
     assert_eq!(cents(&app, "").await, Vec::<i64>::new(), "a preview saves nothing");
     assert_eq!(categories(&app).await, defaults);
 

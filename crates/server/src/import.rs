@@ -220,6 +220,7 @@ pub struct ParsedExpenses {
 /// and optional `note`, `type` (fixed or variable) and `account`.
 pub fn expenses(text: &str, accounts: &[Account], categories: &[Category]) -> Result<ParsedExpenses, String> {
     const COLUMNS: [&str; 7] = ["date", "amount", "group", "category", "note", "type", "account"];
+    let text = text.trim_start_matches('\u{feff}');
     let mut rdr = reader(text);
     let headers = rdr.headers().map_err(|e| e.to_string())?.clone();
     let mut at = [None; COLUMNS.len()];
@@ -247,10 +248,15 @@ pub fn expenses(text: &str, accounts: &[Account], categories: &[Category]) -> Re
     // The type given for each new category, with its row.
     let mut types: HashMap<i64, (usize, bool)> = HashMap::new();
     let mut unknown: Vec<String> = vec![];
+    let (mut row, mut counted) = (1, 0);
     for record in rdr.records() {
         let record = record.map_err(|e| e.to_string())?;
-        // The line in the file, as a note can run over several.
-        let row = record.position().map_or(0, |p| p.line() as usize);
+        // The line in the file, as a note can run over several. Counted here
+        // because csv's own count is off after \r\n and blank lines.
+        let mut start = record.position().map_or(0, |p| p.byte() as usize);
+        start += text.as_bytes()[start..].iter().take_while(|b| matches!(b, b'\r' | b'\n')).count();
+        row += text.as_bytes()[counted..start].iter().filter(|b| **b == b'\n').count();
+        counted = start;
         let [date, amount, group, category, note, kind, account] = at.map(|i| i.and_then(|i| record.get(i)).unwrap_or(""));
         let date = parse_date(row, date)?;
         let cents = parse_amount(amount).ok_or_else(|| format!("Row {row}: “{amount}” is not an amount."))?;
