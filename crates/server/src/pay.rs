@@ -3,16 +3,16 @@
 use crate::{ApiResult, AppState, ErrorBody, ImportQuery, ImportResult, attachment, bad, csv_amount, import, internal, not_found};
 use axum::Json;
 use axum::extract::rejection::JsonRejection;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::Response;
 use chrono::NaiveDate;
 use engine::Cents;
-use engine::pay::{Pay, PayKind, YearPay};
+use engine::pay::{Pay, PayKind, PayReport, YearPay};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use storage::Store;
-use utoipa::ToSchema;
+use utoipa::{IntoParams, ToSchema};
 
 /// Pay and other income, newest first.
 #[utoipa::path(get, path = "/api/pay", responses((status = 200, body = Vec<Pay>)))]
@@ -24,6 +24,25 @@ pub(crate) async fn list_pay(State(s): State<AppState>) -> ApiResult<Json<Vec<Pa
 #[utoipa::path(get, path = "/api/pay/years", responses((status = 200, body = Vec<YearPay>)))]
 pub(crate) async fn pay_years(State(s): State<AppState>) -> ApiResult<Json<Vec<YearPay>>> {
     Ok(Json(engine::pay::by_year(&s.lock().unwrap().pay()?)))
+}
+
+#[derive(Deserialize, IntoParams)]
+pub(crate) struct PayReportQuery {
+    /// A calendar year; all years if left out.
+    year: Option<i32>,
+    /// Today, for a year not over yet. Defaults to the actual date.
+    as_of: Option<NaiveDate>,
+}
+
+/// Where gross pay went over a year, by month, compared with the same days of
+/// the year before; or over all years, by year. Null when no pay is recorded.
+#[utoipa::path(get, path = "/api/pay/report", params(PayReportQuery), responses((status = 200, body = Option<PayReport>), (status = 400, body = ErrorBody)))]
+pub(crate) async fn pay_report(State(s): State<AppState>, Query(q): Query<PayReportQuery>) -> ApiResult<Json<Option<PayReport>>> {
+    if q.year.is_some_and(|y| !(1900..=2200).contains(&y)) {
+        return Err(bad("That is not a year."));
+    }
+    let today = q.as_of.unwrap_or_else(|| chrono::Local::now().date_naive());
+    Ok(Json(engine::pay::report(&s.lock().unwrap().pay()?, q.year, today)))
 }
 
 #[derive(Deserialize, ToSchema)]

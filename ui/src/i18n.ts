@@ -90,6 +90,14 @@ const en = {
   'check_in.cancel': 'Cancel',
 
   'pay.title': 'Pay',
+  'pay.monthly': 'Monthly pay',
+  'pay.yearly': 'Yearly pay',
+  'pay.deductions': 'Deductions',
+  'pay.kept': 'Share kept',
+  'pay.more': '{amount} more than {period}',
+  'pay.less': '{amount} less than {period}',
+  'pay.same': 'The same as {period}',
+  'pay.points': '{n} points',
   'pay.by_year': 'By year',
   'pay.year': 'Year',
   'pay.count': 'Pays',
@@ -487,7 +495,7 @@ export function formatWhen(timestamp: string) {
 export function formatMonth(iso: string) {
   return parts(iso, { month: 'short' })('month');
 }
-/** "Nov 2026" for a whole month, "2026" for a whole year, "Jan 2026 – Nov 2026"
+/** "Nov 2026" for a whole month, "2026" for a whole year, "Jan – Nov 2026"
  *  for several months, "1–24 Nov 2026" or "1 Jan – 24 Nov 2026" otherwise. */
 export function formatSpan(from: string, to: string) {
   const lastDay = new Date(Date.UTC(Number(to.slice(0, 4)), Number(to.slice(5, 7)), 0)).getUTCDate();
@@ -497,7 +505,7 @@ export function formatSpan(from: string, to: string) {
   }
   if (from.slice(0, 7) === to.slice(0, 7)) return formatMonthYear(from);
   if (from.slice(0, 4) === to.slice(0, 4) && from.slice(5, 7) === '01' && to.slice(5, 7) === '12') return from.slice(0, 4);
-  return `${formatMonthYear(from)} – ${formatMonthYear(to)}`;
+  return `${from.slice(0, 4) === to.slice(0, 4) ? formatMonth(from) : formatMonthYear(from)} – ${formatMonthYear(to)}`;
 }
 /** "Jan 2026" */
 export function formatMonthYear(iso: string) {

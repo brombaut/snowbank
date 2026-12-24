@@ -107,3 +107,47 @@ async fn pay_records_and_import() {
     drop((app, copy));
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[tokio::test]
+async fn pay_compared_with_the_year_before() {
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+    let dir = std::env::temp_dir().join(format!("snowbank-pay-report-test-{}-{nanos}", std::process::id()));
+    let app = server::app(Store::open(&dir.join("data"), &dir.join("backups")).unwrap());
+    assert_eq!(call(&app, "GET", "/api/pay/report?year=2026", None).await.1, Value::Null);
+
+    // Paid on the 15th and 28th: 1,000.00 through 2025, 1,100.00 from January to
+    // 15 March 2026. A tax refund is not pay.
+    let mut text = String::from("date,source,gross,pre_tax,taxes,post_tax,type\n2026-02-20,Refund,500,,,,other\n");
+    for m in 1..=12 {
+        text += &format!("2025-{m:02}-15,Acme,1000,30,250,20,\n2025-{m:02}-28,Acme,1000,30,250,20,\n");
+    }
+    for d in ["01-15", "01-28", "02-15", "02-28", "03-15"] {
+        text += &format!("2026-{d},Acme,1100,30,300,20,\n");
+    }
+    assert_eq!(csv(&app, "/api/imports?layout=pay", &text).await.0, StatusCode::CREATED);
+    let get = async |q: &str| call(&app, "GET", &format!("/api/pay/report?{q}"), None).await.1;
+
+    // On 20 March: 5 pays against the 5 up to 20 March 2025.
+    // Kept: 5 x 750 / 5,500 = 68.2%, against 700 / 1,000 = 70%.
+    let r = get("year=2026&as_of=2026-03-20").await;
+    assert_eq!((&r["to"], &r["previous_to"]), (&json!("2026-03-20"), &json!("2025-03-20")));
+    assert_eq!(r["total"], json!({"gross": 5_500_00, "take_home": 3_750_00, "taxes": 1_500_00, "deductions": 250_00, "kept": 68.2}));
+    assert_eq!(r["previous"], json!({"gross": 5_000_00, "take_home": 3_500_00, "taxes": 1_250_00, "deductions": 250_00, "kept": 70.0}));
+    let columns = r["columns"].as_array().unwrap();
+    assert_eq!((columns.len(), &columns[2]["split"]["gross"], &columns[2]["recorded"]), (12, &json!(1_100_00), &json!(true)));
+    assert_eq!((&columns[3]["split"]["kept"], &columns[3]["recorded"]), (&Value::Null, &json!(false)));
+
+    // In December with nothing recorded since: through the end of March, 6 pays the year before.
+    let r = get("year=2026&as_of=2026-12-24").await;
+    assert_eq!((&r["to"], &r["previous"]["gross"]), (&json!("2026-03-31"), &json!(6_000_00)));
+
+    // The first year has nothing before it. All years: a column for each.
+    let r = get("year=2025&as_of=2026-12-24").await;
+    assert_eq!((&r["total"]["gross"], &r["previous"]), (&json!(24_000_00), &Value::Null));
+    let r = get("as_of=2026-12-24").await;
+    let gross: Vec<_> = r["columns"].as_array().unwrap().iter().map(|c| c["split"]["gross"].clone()).collect();
+    assert_eq!((gross, &r["total"]["gross"], &r["previous"]), (vec![json!(24_000_00), json!(5_500_00)], &json!(29_500_00), &Value::Null));
+
+    drop(app);
+    std::fs::remove_dir_all(&dir).unwrap();
+}

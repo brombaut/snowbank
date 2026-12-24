@@ -127,6 +127,9 @@ export type PayEntry = S['PayEntry'];
 export type YearPay = S['YearPay'];
 export const getPay = () => call<Pay[]>('GET', '/api/pay');
 export const getPayYears = () => call<YearPay[]>('GET', '/api/pay/years');
+export type PayReport = S['PayReport'];
+/** `year`: '' for all years, or '2026'. */
+export const getPayReport = (year: string) => call<PayReport | null>('GET', `/api/pay/report${year && `?year=${year}`}`);
 export const addPay = (body: PayEntry) => call<Pay>('POST', '/api/pay', body);
 export const updatePay = (id: number, body: PayEntry) => call<Pay>('PUT', `/api/pay/${id}`, body);
 export const deletePay = (id: number) => call<void>('DELETE', `/api/pay/${id}`);

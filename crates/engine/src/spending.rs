@@ -80,28 +80,40 @@ pub struct Spending {
     pub groups: Vec<GroupSpending>,
 }
 
-type Span = (NaiveDate, NaiveDate);
+pub(crate) type Span = (NaiveDate, NaiveDate);
 
-fn month_start(d: NaiveDate) -> NaiveDate {
+pub(crate) fn month_start(d: NaiveDate) -> NaiveDate {
     d - Days::new(d.day0().into())
 }
 
-fn month_end(d: NaiveDate) -> NaiveDate {
+pub(crate) fn month_end(d: NaiveDate) -> NaiveDate {
     month_start(d) + Months::new(1) - Days::new(1)
 }
 
-fn jan1(year: i32) -> NaiveDate {
+pub(crate) fn jan1(year: i32) -> NaiveDate {
     NaiveDate::from_ymd_opt(year, 1, 1).expect("a year of a real date")
 }
 
 /// The same day `months` earlier; a month's last day stays the last day.
-fn back(d: NaiveDate, months: u32) -> NaiveDate {
+pub(crate) fn back(d: NaiveDate, months: u32) -> NaiveDate {
     let to = d - Months::new(months);
     if d == month_end(d) { month_end(to) } else { to }
 }
 
-fn months_between(from: NaiveDate, to: NaiveDate) -> Vec<NaiveDate> {
+pub(crate) fn months_between(from: NaiveDate, to: NaiveDate) -> Vec<NaiveDate> {
     std::iter::successors(Some(month_start(from)), |m| Some(*m + Months::new(1))).take_while(|m| *m <= to).collect()
+}
+
+/// The last day of a period to compare: today in the current month, the end of
+/// the last recorded month if the period is still being recorded, else its end.
+pub(crate) fn compared_to((from, end): Span, last_end: NaiveDate, today: NaiveDate) -> NaiveDate {
+    if last_end >= today && (from..=end).contains(&today) {
+        today
+    } else if (from..end).contains(&last_end) {
+        last_end
+    } else {
+        end
+    }
 }
 
 /// `picked` holds the expenses to count; `first` and `last` are the first and
@@ -113,13 +125,7 @@ pub fn spending(picked: &[&Expense], categories: &[Category], first: NaiveDate, 
         Period::Year(y) => (jan1(y), jan1(y + 1) - Days::new(1)),
         Period::All => (first, last_end),
     };
-    let to = if last_end >= today && (from..=end).contains(&today) {
-        today
-    } else if (from..end).contains(&last_end) {
-        last_end
-    } else {
-        end
-    };
+    let to = compared_to((from, end), last_end, today);
 
     let previous: Option<Span> = match period {
         Period::Month(_) => Some((from - Months::new(1), back(to, 1))),
