@@ -43,6 +43,7 @@ pub fn app(store: Store) -> Router {
         .route("/api/loans", get(list_loans))
         .route("/api/export", get(export_json))
         .route("/api/export/records.csv", get(export_csv))
+        .route("/api/export/expenses.csv", get(expenses::export_expenses))
         .route("/api/accounts/{id}/loan", axum::routing::put(set_loan))
         .route("/api/room", get(room))
         .route("/api/room-starts", get(list_room_starts).post(add_room_start))
@@ -63,7 +64,7 @@ pub fn app(store: Store) -> Router {
 #[derive(OpenApi)]
 #[openapi(
     info(title = "Snowbank API", description = "Local API of a Snowbank server. Amounts are integer cents; dates are YYYY-MM-DD."),
-    paths(list_accounts, add_account, update_account, list_check_ins, add_check_in, get_draft, put_draft, delete_draft, finish_draft, delete_check_in, list_imports, add_import, delete_import, net_worth, change, history, pace, get_pace_assumptions, put_pace_assumptions, get_profile, put_profile, list_loans, set_loan, export_json, export_csv, room, list_room_starts, add_room_start, delete_room_start, expenses::list_categories, expenses::add_category, expenses::update_category, expenses::rename_group, expenses::delete_category, expenses::list_expenses, expenses::add_expense, expenses::update_expense, expenses::delete_expense, status, set_data_folder)
+    paths(list_accounts, add_account, update_account, list_check_ins, add_check_in, get_draft, put_draft, delete_draft, finish_draft, delete_check_in, list_imports, add_import, delete_import, net_worth, change, history, pace, get_pace_assumptions, put_pace_assumptions, get_profile, put_profile, list_loans, set_loan, export_json, export_csv, expenses::export_expenses, room, list_room_starts, add_room_start, delete_room_start, expenses::list_categories, expenses::add_category, expenses::update_category, expenses::rename_group, expenses::delete_category, expenses::list_expenses, expenses::add_expense, expenses::update_expense, expenses::delete_expense, status, set_data_folder)
 )]
 pub struct ApiDoc;
 
@@ -100,6 +101,10 @@ impl From<JsonRejection> for ApiError {
 
 fn bad(msg: impl Into<String>) -> ApiError {
     ApiError(StatusCode::BAD_REQUEST, msg.into())
+}
+
+fn internal(e: impl std::fmt::Display) -> ApiError {
+    ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string())
 }
 
 fn not_found(msg: impl Into<String>) -> ApiError {
@@ -515,7 +520,7 @@ async fn finish_draft(State(s): State<AppState>, Query(q): Query<PreviewQuery>) 
 
 #[derive(Deserialize, IntoParams)]
 struct ImportQuery {
-    /// "wide" or "long" (see docs/IMPORT.md).
+    /// "wide", "long" or "expenses" (see docs/IMPORT.md).
     layout: String,
     /// The file name, to recognise the import later.
     name: Option<String>,
@@ -537,10 +542,13 @@ struct ImportResult {
     to: Option<NaiveDate>,
     /// Things to look at; they don't stop the import.
     flags: Vec<Flag>,
+    /// For the expenses layout; null otherwise.
+    expenses: Option<expenses::ExpenseImport>,
 }
 
-/// Imports history from a CSV file (the request body), in the wide or long
-/// layout. The accounts must exist already. With `preview=true`, checks the
+/// Imports history from a CSV file (the request body), in the wide, long
+/// or expenses layout. The accounts must exist already; the expenses layout
+/// adds the categories it needs. With `preview=true`, checks the
 /// file and returns the result without saving.
 #[utoipa::path(post, path = "/api/imports", params(ImportQuery),
     request_body(content = String, content_type = "text/csv"),
@@ -551,11 +559,14 @@ struct ImportResult {
     ))]
 async fn add_import(State(s): State<AppState>, Query(q): Query<ImportQuery>, text: String) -> ApiResult<(StatusCode, Json<ImportResult>)> {
     let mut store = s.lock().unwrap();
+    if q.layout == "expenses" {
+        return expenses::import_expenses(&mut store, &text, q);
+    }
     let accounts = store.accounts()?;
     let parsed = match q.layout.as_str() {
         "wide" => import::wide(&text, &accounts),
         "long" => import::long(&text, &accounts),
-        other => Err(format!("“{other}” is not a layout; use wide or long.")),
+        other => Err(format!("“{other}” is not a layout; use wide, long or expenses.")),
     }
     .map_err(bad)?;
     if parsed.is_empty() {
@@ -589,6 +600,7 @@ async fn add_import(State(s): State<AppState>, Query(q): Query<ImportQuery>, tex
         from: check_ins.first().map(|c| c.date),
         to: check_ins.last().map(|c| c.date),
         flags,
+        expenses: None,
     };
     if q.preview {
         return Ok((StatusCode::OK, Json(res)));
@@ -605,7 +617,8 @@ async fn list_imports(State(s): State<AppState>) -> ApiResult<Json<Vec<ImportBat
     Ok(Json(s.lock().unwrap().imports()?))
 }
 
-/// Undoes an import: deletes the check-ins it created.
+/// Undoes an import: deletes the check-ins or expenses it created, and the
+/// categories it added that no other expense uses.
 #[utoipa::path(delete, path = "/api/imports/{id}", responses(
     (status = 204, description = "Undone"),
     (status = 404, body = ErrorBody),
@@ -911,6 +924,11 @@ async fn export_json(State(s): State<AppState>) -> ApiResult<Response> {
     Ok(attachment(format!("snowbank-export-{today}.json"), "application/json", serde_json::to_vec_pretty(&export).expect("serializable")))
 }
 
+/// 123450 -> "1234.50", as the import layouts read it.
+fn csv_amount(c: Cents) -> String {
+    format!("{}{}.{:02}", if c.0 < 0 { "-" } else { "" }, c.0.abs() / 100, c.0.abs() % 100)
+}
+
 /// Every balance and amount of money moved, as CSV in the long import layout
 /// (date, account, record, amount, counterpart; see docs/IMPORT.md).
 #[utoipa::path(get, path = "/api/export/records.csv", responses((status = 200, description = "CSV file", content_type = "text/csv", body = String)))]
@@ -918,21 +936,20 @@ async fn export_csv(State(s): State<AppState>) -> ApiResult<Response> {
     let store = s.lock().unwrap();
     let accounts = store.accounts()?;
     let name = |id: i64| accounts.iter().find(|a| a.id == id).map(|a| a.name.clone()).unwrap_or_default();
-    let amount = |c: Cents| format!("{}{}.{:02}", if c.0 < 0 { "-" } else { "" }, c.0.abs() / 100, c.0.abs() % 100);
     let mut w = csv::Writer::from_writer(vec![]);
-    let row = |w: &mut csv::Writer<Vec<u8>>, r: [String; 6]| w.write_record(r).map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()));
+    let row = |w: &mut csv::Writer<Vec<u8>>, r: [String; 6]| w.write_record(r).map_err(internal);
     row(&mut w, ["date", "account", "record", "amount", "counterpart", "moved_on"].map(String::from))?;
     for c in store.check_ins()? {
         for b in &c.balances {
-            row(&mut w, [c.date.to_string(), name(b.account_id), "balance".into(), amount(b.cents), String::new(), String::new()])?;
+            row(&mut w, [c.date.to_string(), name(b.account_id), "balance".into(), csv_amount(b.cents), String::new(), String::new()])?;
         }
         for m in &c.movements {
             let record = if m.employer { "employer_contribution" } else { m.kind.as_str() };
             let moved_on = m.date.map(|d| d.to_string()).unwrap_or_default();
-            row(&mut w, [c.date.to_string(), name(m.account_id), record.into(), amount(m.cents), m.counterpart_account_id.map(name).unwrap_or_default(), moved_on])?;
+            row(&mut w, [c.date.to_string(), name(m.account_id), record.into(), csv_amount(m.cents), m.counterpart_account_id.map(name).unwrap_or_default(), moved_on])?;
         }
     }
-    let body = w.into_inner().map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let body = w.into_inner().map_err(internal)?;
     let today = chrono::Local::now().date_naive();
     Ok(attachment(format!("snowbank-records-{today}.csv"), "text/csv", body))
 }

@@ -28,7 +28,7 @@ worth, change, savings, room, payoff dates) is calculated from it on
 request. The schema is a documented contract: the migrations in
 [`crates/storage/migrations/`](../crates/storage/migrations/) create it,
 with a comment on every table and column. Its format version is SQLite's
-`user_version` (currently 14).
+`user_version` (currently 15).
 
 | Table | One row per |
 |---|---|
@@ -37,14 +37,14 @@ with a comment on every table and column. Its format version is SQLite's
 | `balances` | Balance recorded in a check-in, in cents, for the whole account; `movements_recorded = 0` for imported history without money in/out |
 | `movements` | Money moved in a check-in: contribution (`employer = 1` when the employer made it), withdrawal, or direct transfer in/out (with the other account); the day it moved; for a contribution or withdrawal, the account the money came from or went to |
 | `check_in_draft` | The open check-in: the month's balances and money moved entered so far, as JSON (one row at most) |
-| `import_batches` | History import, so it can be undone |
+| `import_batches` | History import, of check-ins or expenses, so it can be undone |
 | `profile` | Birth year, province, year the first FHSA was opened (one row) |
 | `room_starts` | Contribution room starting point for a pool: room on 1 January of a year |
 | `earned_income` | Earned income by calendar year, for new RRSP room the next January |
 | `loan_details` | A loan's rate, payment, frequency and compounding |
 | `pace_assumptions` | Investing pace assumptions the user edited, including how many years the projection runs (one row; empty means the default) |
-| `categories` | Expense category: its group, name, and whether it is fixed or variable. A new database starts with a default set |
-| `expenses` | Expense: date, amount, category, and optionally a note and the account it was paid from |
+| `categories` | Expense category: its group, name, whether it is fixed or variable, and the import it came from, if any. A new database starts with a default set |
+| `expenses` | Expense: date, amount, category, and optionally a note, the account it was paid from, and the import it came from |
 
 - Amounts are integer cents. Liabilities are the amount owed, as a positive number. A refund is a negative expense.
 - Expenses never change balances or net worth, even with an account.
@@ -85,6 +85,9 @@ there and point `SNOWBANK_DATA` at it.
 - **Balances and money moved, as CSV:** on the Import & export screen, or
   `GET /api/export/records.csv`. One row per balance or amount moved, in
   the long import layout ([`IMPORT.md`](IMPORT.md)), so it imports back as is.
+- **Expenses, as CSV:** on the Import & export screen, or
+  `GET /api/export/expenses.csv`. One row per expense, in the expenses
+  import layout.
 
 ## API
 

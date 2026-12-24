@@ -1,6 +1,7 @@
 # Importing history
 
-Snowbank imports past balances from a CSV file in one of two layouts.
+Snowbank imports past balances from a CSV file in one of two layouts
+(wide and long), and past expenses in a third.
 There is no column mapping: a file in any other layout is converted once,
 with a script or an AI agent, using this page.
 
@@ -66,6 +67,37 @@ date,account,record,amount,counterpart
 - Money moved on a date needs that account's balance on the same date.
 - Long files are taken to record all money moved: an account with
   balances and no movement rows had nothing put in or taken out.
+
+## Expenses layout
+
+One expense per row.
+
+```csv
+date,amount,group,category,note,type,account
+2025-03-01,1400.00,Home,Rent or mortgage,,fixed,Chequing
+2025-03-04,82.35,Food,Groceries,Weekly shop,variable,
+2025-03-09,-12.00,Food,Groceries,Returned item,,
+```
+
+- Columns: `date`, `amount`, `group`, `category`, and optionally `note`,
+  `type` and `account`. Their order doesn't matter; any other column is
+  refused.
+- `amount` is what it cost you. A refund is negative.
+- `group` and `category` are matched to your categories, ignoring case.
+  Ones Snowbank doesn't have are added by the import.
+- `type` is `fixed` or `variable`, for the categories the import adds. It
+  is needed on one row of each at least; without it, a category is
+  variable. A category you already have keeps its own type.
+- `account` names the account it was paid from, which must exist. Its
+  balance isn't changed: expenses never change net worth.
+- An expense known only by its month (a monthly bill, say) can be dated
+  the 1st.
+- The preview lists the categories to be added and the rows worth a look:
+  a zero amount, an exact repeat of an earlier row, or an exact match of
+  an expense already recorded. They are all imported: to leave one out,
+  remove it from the file.
+- Undoing the import deletes its expenses, and the categories it added
+  unless another expense uses them.
 
 ## Amounts
 

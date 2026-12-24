@@ -1,10 +1,11 @@
 //! Expense and category records.
 
-use crate::{Result, Store};
+use crate::{Result, Store, insert_batch};
 use chrono::NaiveDate;
 use engine::Cents;
 use engine::expenses::{Category, Expense};
 use rusqlite::params;
+use std::collections::HashMap;
 
 impl Store {
     /// Categories, by group then name.
@@ -84,6 +85,31 @@ impl Store {
             params![e.date, e.cents.0, e.category_id, e.note, e.account_id],
         )?;
         Ok(self.conn.last_insert_rowid())
+    }
+
+    /// Saves an expense import as one batch. The new categories carry
+    /// temporary ids, which the expenses refer to. Returns the batch id.
+    pub fn add_expense_import(&mut self, name: &str, new_categories: &[Category], expenses: &[Expense]) -> Result<i64> {
+        self.daily_backup()?;
+        let tx = self.conn.transaction()?;
+        let batch = insert_batch(&tx, name, "expenses")?;
+        let mut ids = HashMap::new();
+        for c in new_categories {
+            tx.execute(
+                "INSERT INTO categories (group_name, name, fixed, import_batch_id) VALUES (?1, ?2, ?3, ?4)",
+                params![c.group, c.name, c.fixed, batch],
+            )?;
+            ids.insert(c.id, tx.last_insert_rowid());
+        }
+        for e in expenses {
+            let category = ids.get(&e.category_id).unwrap_or(&e.category_id);
+            tx.execute(
+                "INSERT INTO expenses (date, cents, category_id, note, account_id, import_batch_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![e.date, e.cents.0, category, e.note, e.account_id, batch],
+            )?;
+        }
+        tx.commit()?;
+        Ok(batch)
     }
 
     /// Replaces an expense. Returns false if there is no such expense.

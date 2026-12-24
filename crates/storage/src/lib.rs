@@ -38,6 +38,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0012_earned_income.sql"),
     include_str!("../migrations/0013_pace_years.sql"),
     include_str!("../migrations/0014_expenses.sql"),
+    include_str!("../migrations/0015_expense_imports.sql"),
 ];
 
 pub struct Store {
@@ -163,11 +164,7 @@ impl Store {
     pub fn add_import(&mut self, name: &str, layout: &str, check_ins: &[NewCheckIn]) -> Result<i64> {
         self.daily_backup()?;
         let tx = self.conn.transaction()?;
-        tx.execute(
-            "INSERT INTO import_batches (imported_at, name, layout) VALUES (?1, ?2, ?3)",
-            params![chrono::Local::now().to_rfc3339(), name, layout],
-        )?;
-        let batch = tx.last_insert_rowid();
+        let batch = insert_batch(&tx, name, layout)?;
         for c in check_ins {
             insert_check_in(&tx, c.date, Some(batch), &c.balances, &c.movements)?;
         }
@@ -178,17 +175,20 @@ impl Store {
     /// History imports, newest first.
     pub fn imports(&self) -> Result<Vec<ImportBatch>> {
         let mut stmt = self.conn.prepare(
-            "SELECT b.id, b.imported_at, b.name, b.layout, count(c.id) FROM import_batches b
-             LEFT JOIN check_ins c ON c.import_batch_id = b.id GROUP BY b.id ORDER BY b.id DESC",
+            "SELECT id, imported_at, name, layout,
+                    (SELECT count(*) FROM check_ins WHERE import_batch_id = b.id),
+                    (SELECT count(*) FROM expenses WHERE import_batch_id = b.id)
+             FROM import_batches b ORDER BY id DESC",
         )?;
         stmt.query_map([], |r| {
-            Ok(ImportBatch { id: r.get(0)?, imported_at: r.get(1)?, name: r.get(2)?, layout: r.get(3)?, check_ins: r.get(4)? })
+            Ok(ImportBatch { id: r.get(0)?, imported_at: r.get(1)?, name: r.get(2)?, layout: r.get(3)?, check_ins: r.get(4)?, expenses: r.get(5)? })
         })?
         .collect()
     }
 
-    /// Undoes an import: deletes its check-ins and the batch. Returns false if
-    /// there is no such import.
+    /// Undoes an import: deletes its check-ins or expenses, the categories it
+    /// added that no other expense uses, and the batch. Returns false if there
+    /// is no such import.
     pub fn delete_import(&mut self, id: i64) -> Result<bool> {
         self.daily_backup()?;
         let tx = self.conn.transaction()?;
@@ -196,6 +196,9 @@ impl Store {
         tx.execute(&format!("DELETE FROM movements WHERE check_in_id IN ({owned})"), [id])?;
         tx.execute(&format!("DELETE FROM balances WHERE check_in_id IN ({owned})"), [id])?;
         tx.execute("DELETE FROM check_ins WHERE import_batch_id = ?1", [id])?;
+        tx.execute("DELETE FROM expenses WHERE import_batch_id = ?1", [id])?;
+        tx.execute("DELETE FROM categories WHERE import_batch_id = ?1 AND id NOT IN (SELECT category_id FROM expenses)", [id])?;
+        tx.execute("UPDATE categories SET import_batch_id = NULL WHERE import_batch_id = ?1", [id])?;
         let n = tx.execute("DELETE FROM import_batches WHERE id = ?1", [id])?;
         tx.commit()?;
         Ok(n == 1)
@@ -518,6 +521,15 @@ fn sync_warning(data_dir: &Path) -> Option<String> {
         dir.display(),
         hit.display()
     ))
+}
+
+/// Records a history import. Returns its id.
+fn insert_batch(tx: &rusqlite::Transaction, name: &str, layout: &str) -> Result<i64> {
+    tx.execute(
+        "INSERT INTO import_batches (imported_at, name, layout) VALUES (?1, ?2, ?3)",
+        params![chrono::Local::now().to_rfc3339(), name, layout],
+    )?;
+    Ok(tx.last_insert_rowid())
 }
 
 fn insert_check_in(

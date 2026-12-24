@@ -116,3 +116,108 @@ async fn expenses_and_categories() {
     drop(app);
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+async fn csv(app: &Router, uri: &str, text: &str) -> (StatusCode, Value) {
+    let req = Request::builder().method("POST").uri(uri).header("content-type", "text/csv").body(Body::from(text.to_owned())).unwrap();
+    let res = app.clone().oneshot(req).await.unwrap();
+    let status = res.status();
+    let bytes = res.into_body().collect().await.unwrap().to_bytes();
+    (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+}
+
+const HISTORY: &str = "\
+Date,Amount,Group,Category,Note,Type,Account
+2025-01-01,\"1,400.00\",home,rent or mortgage,,variable,Chequing
+2025-01-04,82.35,Food,Groceries,\"Weekly shop,
+and bread\",,
+2025-01-05,4.50,Food,Café,,,
+2025-01-05,4.50,food,CAFÉ,,variable,
+2025-01-09,0,Music,Lessons,,fixed,
+2025-02-09,60.00,music,Lessons,,,
+2025-02-10,-12.00,Food,Groceries,Refund,,
+";
+
+#[tokio::test]
+async fn import_expense_history() {
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+    let dir = std::env::temp_dir().join(format!("snowbank-expense-import-test-{}-{nanos}", std::process::id()));
+    let new = |name: &str| server::app(Store::open(&dir.join(name), &dir.join(format!("{name}-backups"))).unwrap());
+    let app = new("data");
+    call(&app, "POST", "/api/accounts", Some(json!({"name": "Chequing", "kind": "cash", "balance": 5_000_00, "as_of": "2025-01-31"}))).await;
+    let defaults = categories(&app).await;
+
+    // Preview: 1,400.00 + 82.35 + 4.50 + 4.50 + 0 + 60.00 - 12.00 = 1,539.35.
+    // Rows are lines of the file: the note on line 3 runs onto line 4.
+    let (s, p) = csv(&app, "/api/imports?layout=expenses&preview=true", HISTORY).await;
+    assert_eq!(s, StatusCode::OK, "{p}");
+    assert_eq!((&p["from"], &p["to"], &p["saved"]), (&json!("2025-01-01"), &json!("2025-02-10"), &json!(false)));
+    let e = &p["expenses"];
+    assert_eq!((&e["count"], &e["total"]), (&json!(7), &json!(1_539_35)));
+    assert_eq!(e["new_categories"], json!([
+        {"group": "Food", "name": "Café", "fixed": false, "count": 2, "total": 9_00},
+        {"group": "Music", "name": "Lessons", "fixed": true, "count": 2, "total": 60_00},
+    ]));
+    let flagged = |e: &Value| e["rows"].as_array().unwrap().iter().map(|r| (r["row"].as_u64().unwrap(), r["reasons"].clone())).collect::<Vec<_>>();
+    assert_eq!(flagged(e), vec![(6, json!(["repeat"])), (7, json!(["zero"]))]);
+    assert_eq!(cents(&app, "").await, Vec::<i64>::new(), "a preview saves nothing");
+    assert_eq!(categories(&app).await, defaults);
+
+    // Import: every row, flagged or not. Rent keeps its own type.
+    let (s, r) = csv(&app, "/api/imports?layout=expenses&name=old.csv", HISTORY).await;
+    assert_eq!(s, StatusCode::CREATED, "{r}");
+    assert_eq!(cents(&app, "").await, vec![-12_00, 60_00, 0, 4_50, 4_50, 82_35, 1_400_00]);
+    let rent = categories(&app).await.into_iter().find(|c| c["name"] == "Rent or mortgage").unwrap();
+    assert_eq!(rent["fixed"], true);
+    let (_, list) = call(&app, "GET", "/api/imports", None).await;
+    assert_eq!((&list[0]["layout"], &list[0]["check_ins"], &list[0]["expenses"]), (&json!("expenses"), &json!(0), &json!(7)));
+    let (_, nw) = call(&app, "GET", "/api/net-worth?as_of=2025-03-31", None).await;
+    assert_eq!(nw["net_worth"]["cents"], 5_000_00);
+
+    // The same file again: every row is already recorded, none a new category.
+    let (_, again) = csv(&app, "/api/imports?layout=expenses&preview=true", HISTORY).await;
+    assert_eq!(again["expenses"]["new_categories"], json!([]));
+    let flags = flagged(&again["expenses"]);
+    assert_eq!((flags.len(), &flags[0].1, &flags[3].1), (7, &json!(["recorded"]), &json!(["recorded", "repeat"])));
+
+    // The CSV export imports into a fresh data folder with the same expenses and types.
+    let req = Request::builder().uri("/api/export/expenses.csv").body(Body::empty()).unwrap();
+    let res = app.clone().oneshot(req).await.unwrap();
+    let exported = String::from_utf8(res.into_body().collect().await.unwrap().to_bytes().to_vec()).unwrap();
+    assert!(exported.starts_with("date,amount,group,category,note,type,account\n2025-01-01,1400.00,Home,Rent or mortgage,,fixed,Chequing\n"), "{exported}");
+    let copy = new("copy");
+    call(&copy, "POST", "/api/accounts", Some(json!({"name": "Chequing", "kind": "cash"}))).await;
+    let (s, _) = csv(&copy, "/api/imports?layout=expenses", &exported).await;
+    assert_eq!(s, StatusCode::CREATED);
+    assert_eq!(cents(&copy, "").await, cents(&app, "").await);
+    assert_eq!(category(&copy, "Food", "Café").await > 0, true);
+
+    // Undo: its expenses go, and the category nothing else uses. The café one
+    // has an expense entered by hand, so both stay.
+    let cafe = category(&app, "Food", "Café").await;
+    call(&app, "POST", "/api/expenses", Some(json!({"date": "2025-03-01", "cents": 5_00, "category_id": cafe}))).await;
+    assert_eq!(call(&app, "DELETE", &format!("/api/imports/{}", r["id"]), None).await.0, StatusCode::NO_CONTENT);
+    assert_eq!(cents(&app, "").await, vec![5_00]);
+    assert_eq!(category(&app, "Food", "Café").await, cafe);
+    assert_eq!(categories(&app).await.len(), defaults.len() + 1);
+
+    // Refused, with the reason and the row; nothing is saved.
+    for (text, msg) in [
+        ("date,amount,group\n", "The header must have the columns date, amount, group and category."),
+        ("date,amount,group,category,notes\n", "“notes” is not a column of this layout (date, amount, group, category, note, type, account)."),
+        ("date,amount,group,category\n", "The file has no expenses."),
+        ("date,amount,group,category\n2025-01,5,Food,Groceries\n", "Row 2: “2025-01” is not a date (use YYYY-MM-DD)."),
+        ("date,amount,group,category\n2025-01-01,5,Food,Groceries\n2025-01-01,five,Food,Groceries\n", "Row 3: “five” is not an amount."),
+        ("date,amount,group,category\n2025-01-01,5,Food,\n", "Row 2: an expense needs a group and a category."),
+        ("date,amount,group,category,type\n2025-01-01,5,Food,Tea,fixed\n2025-01-02,5,Food,Tea,variable\n",
+         "Row 3: Food → Tea is variable here but fixed on row 2. A category is one or the other."),
+        ("date,amount,group,category,account\n2025-01-01,5,Food,Groceries,Visa\n",
+         "These accounts aren't in Snowbank: Visa. Add them first, or leave the account blank."),
+    ] {
+        let (s, e) = csv(&app, "/api/imports?layout=expenses", text).await;
+        assert_eq!((s, &e["error"]), (StatusCode::BAD_REQUEST, &json!(msg)), "{text}");
+    }
+    assert_eq!(cents(&app, "").await, vec![5_00]);
+
+    drop((app, copy));
+    std::fs::remove_dir_all(&dir).unwrap();
+}

@@ -1,8 +1,10 @@
-//! History import: the wide and long CSV layouts documented in docs/IMPORT.md.
+//! History import: the wide, long and expenses CSV layouts documented in docs/IMPORT.md.
 
+use crate::expenses::same;
 use chrono::NaiveDate;
+use engine::expenses::{Category, Expense};
 use engine::{Account, AccountBalance, Cents, Movement, MovementKind, NewCheckIn};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 /// A parsed check-in with the file row it starts on, for error messages.
 pub type Parsed = Vec<(usize, NewCheckIn)>;
@@ -203,4 +205,99 @@ pub fn long(text: &str, accounts: &[Account]) -> Result<Parsed, String> {
         return Err(unknown_accounts(&unknown));
     }
     Ok(by_date.into_values().collect())
+}
+
+/// Parsed expenses, in file order.
+#[derive(Default)]
+pub struct ParsedExpenses {
+    /// Categories Snowbank doesn't have yet, with temporary (negative) ids.
+    pub new_categories: Vec<Category>,
+    /// Each with its file row.
+    pub expenses: Vec<(usize, Expense)>,
+}
+
+/// Expenses: one per row, with columns `date`, `amount`, `group`, `category`,
+/// and optional `note`, `type` (fixed or variable) and `account`.
+pub fn expenses(text: &str, accounts: &[Account], categories: &[Category]) -> Result<ParsedExpenses, String> {
+    const COLUMNS: [&str; 7] = ["date", "amount", "group", "category", "note", "type", "account"];
+    let mut rdr = reader(text);
+    let headers = rdr.headers().map_err(|e| e.to_string())?.clone();
+    let mut at = [None; COLUMNS.len()];
+    for (i, h) in headers.iter().enumerate() {
+        // An unknown column is refused, so that a misspelled one isn't lost.
+        let Some(c) = COLUMNS.iter().position(|c| c.eq_ignore_ascii_case(h)) else {
+            return Err(format!("“{h}” is not a column of this layout (date, amount, group, category, note, type, account)."));
+        };
+        if at[c].replace(i).is_some() {
+            return Err(format!("“{h}” appears twice in the header."));
+        }
+    }
+    if at[..4].contains(&None) {
+        return Err("The header must have the columns date, amount, group and category.".into());
+    }
+
+    let mut out = ParsedExpenses::default();
+    // Lowercase group and category -> id, and lowercase group -> its spelling.
+    let key = |g: &str, n: &str| (g.to_lowercase(), n.to_lowercase());
+    let mut ids: HashMap<(String, String), i64> = categories.iter().map(|c| (key(&c.group, &c.name), c.id)).collect();
+    let mut groups: HashMap<String, String> = HashMap::new();
+    for c in categories {
+        groups.entry(c.group.to_lowercase()).or_insert_with(|| c.group.clone());
+    }
+    // The type given for each new category, with its row.
+    let mut types: HashMap<i64, (usize, bool)> = HashMap::new();
+    let mut unknown: Vec<String> = vec![];
+    for record in rdr.records() {
+        let record = record.map_err(|e| e.to_string())?;
+        // The line in the file, as a note can run over several.
+        let row = record.position().map_or(0, |p| p.line() as usize);
+        let [date, amount, group, category, note, kind, account] = at.map(|i| i.and_then(|i| record.get(i)).unwrap_or(""));
+        let date = parse_date(row, date)?;
+        let cents = parse_amount(amount).ok_or_else(|| format!("Row {row}: “{amount}” is not an amount."))?;
+        if group.is_empty() || category.is_empty() {
+            return Err(format!("Row {row}: an expense needs a group and a category."));
+        }
+        let fixed = match kind {
+            "" => None,
+            k if same(k, "fixed") => Some(true),
+            k if same(k, "variable") => Some(false),
+            k => return Err(format!("Row {row}: “{k}” is not a type (fixed or variable).")),
+        };
+        let account_id = match account {
+            "" => None,
+            name => match find(accounts, name) {
+                Some(a) => Some(a.id),
+                None => {
+                    if !unknown.iter().any(|u| same(u, name)) {
+                        unknown.push(name.to_owned());
+                    }
+                    continue;
+                }
+            },
+        };
+        let category_id = *ids.entry(key(group, category)).or_insert_with(|| {
+            let id = -(out.new_categories.len() as i64) - 1;
+            let group = groups.entry(group.to_lowercase()).or_insert_with(|| group.to_owned()).clone();
+            out.new_categories.push(Category { id, group, name: category.to_owned(), fixed: false });
+            id
+        });
+        // The type is for new categories; one Snowbank has keeps its own.
+        if let (Some(new), Some(fixed)) = (out.new_categories.iter_mut().find(|c| c.id == category_id), fixed) {
+            let (first, was) = *types.entry(category_id).or_insert((row, fixed));
+            if was != fixed {
+                let name = |f: bool| if f { "fixed" } else { "variable" };
+                return Err(format!(
+                    "Row {row}: {} → {} is {} here but {} on row {first}. A category is one or the other.",
+                    new.group, new.name, name(fixed), name(was)
+                ));
+            }
+            new.fixed = fixed;
+        }
+        let note = (!note.is_empty()).then(|| note.to_owned());
+        out.expenses.push((row, Expense { id: 0, date, cents, category_id, note, account_id }));
+    }
+    if !unknown.is_empty() {
+        return Err(format!("These accounts aren't in Snowbank: {}. Add them first, or leave the account blank.", unknown.join(", ")));
+    }
+    Ok(out)
 }

@@ -1,10 +1,11 @@
 <script lang="ts">
-  import { deleteImport, importHistory, type ImportResult } from '../api';
+  import { deleteImport, importHistory, type ImportBatch, type ImportResult, type Layout } from '../api';
   import { data, run } from '../data.svelte';
-  import { formatDate, formatWhen, t } from '../i18n';
+  import { formatAmount, formatDate, formatWhen, t } from '../i18n';
+  import Amount from '../lib/Amount.svelte';
   import Tri from '../lib/Tri.svelte';
 
-  let layout = $state<'wide' | 'long'>('wide');
+  let layout = $state<Layout>('wide');
   let file = $state<{ name: string; text: string } | null>(null);
   let preview = $state<ImportResult | null>(null);
   let done = $state('');
@@ -13,6 +14,7 @@
   const examples = {
     wide: 'date,TFSA,TFSA [in],TFSA [out],Chequing,Visa',
     long: 'date,account,record,amount,counterpart',
+    expenses: 'date,amount,group,category,note,type,account',
   };
 
   async function choose(e: Event) {
@@ -35,10 +37,15 @@
     const { name, text } = file!;
     run(async () => {
       const r = await importHistory(layout, name, text, false);
-      done = t('import.done', { name, check_ins: r.check_ins });
+      done = r.expenses
+        ? t('import.done_expenses', { name, count: r.expenses.count })
+        : t('import.done', { name, check_ins: r.check_ins });
       [file, preview] = [null, null];
     });
   }
+
+  const records = (i: ImportBatch) =>
+    i.layout === 'expenses' ? t('import.expense_count', { count: i.expenses }) : t('import.check_ins', { count: i.check_ins });
 </script>
 
 <header class="cfp-pagehead">
@@ -51,7 +58,7 @@
   <div class="cfp-pad form">
     <fieldset class="cfp-field">
       <legend class="cfp-label">{t('import.layout')}</legend>
-      {#each ['wide', 'long'] as const as l (l)}
+      {#each ['wide', 'long', 'expenses'] as const as l (l)}
         <label class="choice">
           <input type="radio" name="layout" value={l} bind:group={layout} onchange={() => (preview = null)} />
           <span>{t(`import.${l}`)}</span>
@@ -68,7 +75,72 @@
       <button class="cfp-btn primary" type="button" disabled={!preview} onclick={save}>{t('import.save')}</button>
     </div>
   </div>
-  {#if preview}
+  {#if preview?.expenses}
+    {@const e = preview.expenses}
+    <div class="cfp-pad notes">
+      <p>
+        {t('import.result_expenses', {
+          count: e.count,
+          from: formatDate(preview.from!),
+          to: formatDate(preview.to!),
+          total: `${e.total < 0 ? '-' : ''}$${formatAmount(e.total)}`,
+        })}
+      </p>
+    </div>
+    {#if e.rows.length}
+      <div class="part">
+        <h2 class="cfp-heading cfp-pad">{t('import.rows')}</h2>
+        <div class="scroll">
+          <table class="cfp-sheet">
+            <thead>
+              <tr class="hdr">
+                <th class="r">{t('import.col.row')}</th><th>{t('import.col.date')}</th><th>{t('import.col.category')}</th>
+                <th>{t('import.col.note')}</th><th class="r">{t('import.col.amount')}</th><th>{t('import.col.reason')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {#each e.rows as r (r.row)}
+                <tr>
+                  <td class="r cfp-num">{r.row}</td>
+                  <td>{formatDate(r.date)}</td>
+                  <td>{r.group} → {r.category}</td>
+                  <td>{r.note ?? ''}</td>
+                  <td class="r"><Amount cents={r.cents} /></td>
+                  <td>{r.reasons.map((x) => t(`import.reason.${x}`)).join(', ')}</td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    {/if}
+    {#if e.new_categories.length}
+      <div class="part">
+        <h2 class="cfp-heading cfp-pad">{t('import.new_categories')}</h2>
+        <div class="scroll">
+          <table class="cfp-sheet">
+            <thead>
+              <tr class="hdr">
+                <th>{t('import.col.group')}</th><th>{t('import.col.category')}</th><th>{t('import.col.type')}</th>
+                <th class="r">{t('import.col.expenses')}</th><th class="r">{t('import.col.total')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {#each e.new_categories as c (`${c.group}\n${c.name}`)}
+                <tr>
+                  <td>{c.group}</td>
+                  <td>{c.name}</td>
+                  <td>{t(c.fixed ? 'import.fixed' : 'import.variable')}</td>
+                  <td class="r cfp-num">{c.count}</td>
+                  <td class="r"><Amount cents={c.total} /></td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    {/if}
+  {:else if preview}
     <div class="cfp-pad notes">
       <p>
         {t('import.result', {
@@ -94,6 +166,10 @@
     <span class="cfp-caption">{t('export.csv_caption')}</span>
   </div>
   <div class="cfp-pad export">
+    <a class="cfp-btn" href="/api/export/expenses.csv" download>{t('export.expenses')}</a>
+    <span class="cfp-caption">{t('export.expenses_caption')}</span>
+  </div>
+  <div class="cfp-pad export">
     <a class="cfp-btn" href="/api/export" download>{t('export.json')}</a>
     <span class="cfp-caption">{t('export.json_caption')}</span>
   </div>
@@ -105,14 +181,14 @@
     <table class="cfp-sheet">
       <thead>
         <tr class="hdr">
-          <th>{t('import.col.name')}</th><th>{t('import.col.when')}</th><th class="r">{t('import.col.check_ins')}</th><th></th>
+          <th>{t('import.col.name')}</th><th>{t('import.col.when')}</th><th class="r">{t('import.col.records')}</th><th></th>
         </tr>
       </thead>
       <tbody>
         {#each data.imports as i (i.id)}
           <tr class:err={confirmUndo === i.id}>
             {#if confirmUndo === i.id}
-              <td colspan="3">{t('import.undo_confirm', { name: i.name, check_ins: i.check_ins })}</td>
+              <td colspan="3">{t('import.undo_confirm', { name: i.name, records: records(i) })}</td>
               <td class="r">
                 <button class="cfp-btn" type="button" onclick={() => run(() => deleteImport(i.id)).then(() => (confirmUndo = null))}>
                   {t('import.undo_yes')}
@@ -122,7 +198,7 @@
             {:else}
               <td class="mono">{i.name}</td>
               <td class="cfp-caption">{formatWhen(i.imported_at)}</td>
-              <td class="r cfp-num">{i.check_ins}</td>
+              <td class="r cfp-num">{records(i)}</td>
               <td class="r"><button class="cfp-btn quiet" type="button" onclick={() => (confirmUndo = i.id)}>{t('import.undo')}</button></td>
             {/if}
           </tr>
@@ -162,6 +238,13 @@
     flex-direction: column;
     gap: var(--space-3);
     border-top: 1px solid var(--rule);
+  }
+  .part {
+    border-top: 1px solid var(--rule);
+  }
+  .scroll {
+    max-height: 420px;
+    overflow: auto;
   }
   .sheet {
     overflow: hidden;

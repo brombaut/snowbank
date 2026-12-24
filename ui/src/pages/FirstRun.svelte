@@ -16,7 +16,7 @@
     { label: t('checklist.profile'), caption: t('checklist.profile_caption'), done: !!data.profile?.birth_year, href: '#/accounts' },
     { label: t('checklist.room'), caption: t('checklist.room_caption'), done: !!(data.room?.tfsa || data.room?.rrsp || data.room?.fhsa), href: '#/room' },
     { label: t('checklist.loans'), caption: t('checklist.loans_caption'), done: data.loans.length > 0, href: '#/accounts' },
-    { label: t('checklist.import'), caption: t('checklist.import_caption'), done: data.imports.length > 0, href: '#/import' },
+    { label: t('checklist.import'), caption: t('checklist.import_caption'), done: data.imports.some((i) => i.layout !== 'expenses'), href: '#/import' },
   ]);
   let changing = $state(false);
   let folder = $state('');

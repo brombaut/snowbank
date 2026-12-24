@@ -42,6 +42,7 @@ move items between the other lists as plans change.
 | 23 Dec 2026 | Investing pace: a Milestones panel (each $100k invested, $25k steps under $100k and larger ones from $2M): when it was reached, how long it took, put in and market growth, with the next three projected in the dollars of the day; the next one among the figures at the top, which wrap in narrower windows |
 | 24 Dec 2026 | Beta replanned: expense and pay records with history import, then the cash flow page, expense entry, spending and category targets; bank import and transaction-tracked accounts moved to after Beta |
 | 24 Dec 2026 | Expense and category records: categories in groups, fixed or variable, with an editable default set; stored, in the API and in the JSON export; no screen yet |
+| 24 Dec 2026 | Expense history import from a CSV file: a preview with the total, new categories and rows to check (zero amounts, repeats, expenses already recorded), undone as a whole; expenses export as CSV |
 
 **Now**: Alpha in real use. Real net worth data goes in, and feedback is
 fixed as it comes.

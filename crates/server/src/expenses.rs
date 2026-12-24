@@ -1,18 +1,20 @@
 //! Expense and category endpoints.
 
-use crate::{ApiResult, AppState, ErrorBody, bad, not_found};
+use crate::{ApiResult, AppState, ErrorBody, ImportQuery, ImportResult, attachment, bad, csv_amount, import, internal, not_found};
 use axum::Json;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
+use axum::response::Response;
 use chrono::NaiveDate;
 use engine::Cents;
 use engine::expenses::{Category, Expense};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
 use storage::Store;
 use utoipa::{IntoParams, ToSchema};
 
-fn same(a: &str, b: &str) -> bool {
+pub(crate) fn same(a: &str, b: &str) -> bool {
     a.to_lowercase() == b.to_lowercase()
 }
 
@@ -225,4 +227,125 @@ pub(crate) async fn delete_expense(State(s): State<AppState>, Path(id): Path<i64
     } else {
         Err(not_found(format!("No expense with id {id}.")))
     }
+}
+
+/// What an expenses import holds, beyond the counts every import has.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct ExpenseImport {
+    count: usize,
+    total: Cents,
+    /// Categories Snowbank doesn't have yet; importing adds them.
+    new_categories: Vec<ImportedCategory>,
+    /// Rows worth a look, in file order. They are imported all the same.
+    rows: Vec<FlaggedRow>,
+}
+
+#[derive(Serialize, ToSchema)]
+struct ImportedCategory {
+    group: String,
+    name: String,
+    fixed: bool,
+    /// Its expenses in the file.
+    count: usize,
+    total: Cents,
+}
+
+#[derive(Serialize, ToSchema)]
+struct FlaggedRow {
+    /// The line in the file; the header is 1.
+    row: usize,
+    date: NaiveDate,
+    cents: Cents,
+    group: String,
+    category: String,
+    note: Option<String>,
+    reasons: Vec<RowFlag>,
+}
+
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+enum RowFlag {
+    /// The amount is zero.
+    Zero,
+    /// Exactly the same as an earlier row of the file.
+    Repeat,
+    /// Exactly the same as an expense already recorded.
+    Recorded,
+}
+
+/// Imports a file in the expenses layout, or previews it.
+pub(crate) fn import_expenses(store: &mut Store, text: &str, q: ImportQuery) -> ApiResult<(StatusCode, Json<ImportResult>)> {
+    let categories = store.categories()?;
+    let parsed = import::expenses(text, &store.accounts()?, &categories).map_err(bad)?;
+    if parsed.expenses.is_empty() {
+        return Err(bad("The file has no expenses."));
+    }
+    let key = |e: &Expense| (e.date, e.cents, e.category_id, e.note.clone(), e.account_id);
+    let recorded: HashSet<_> = store.expenses(None, None, None)?.iter().map(key).collect();
+    let by_id: HashMap<i64, &Category> = categories.iter().chain(&parsed.new_categories).map(|c| (c.id, c)).collect();
+    let mut seen = HashSet::new();
+    let mut rows = vec![];
+    for (row, e) in &parsed.expenses {
+        let mut reasons = vec![];
+        if e.cents.0 == 0 {
+            reasons.push(RowFlag::Zero);
+        }
+        if recorded.contains(&key(e)) {
+            reasons.push(RowFlag::Recorded);
+        }
+        if !seen.insert(key(e)) {
+            reasons.push(RowFlag::Repeat);
+        }
+        if !reasons.is_empty() {
+            let c = by_id[&e.category_id];
+            rows.push(FlaggedRow { row: *row, date: e.date, cents: e.cents, group: c.group.clone(), category: c.name.clone(), note: e.note.clone(), reasons });
+        }
+    }
+    let expenses: Vec<Expense> = parsed.expenses.into_iter().map(|(_, e)| e).collect();
+    let sum = |cents: &mut dyn Iterator<Item = Cents>| cents.fold(Cents(0), |a, c| a + c);
+    let new_categories = parsed
+        .new_categories
+        .iter()
+        .map(|c| {
+            let of = || expenses.iter().filter(|e| e.category_id == c.id);
+            ImportedCategory { group: c.group.clone(), name: c.name.clone(), fixed: c.fixed, count: of().count(), total: sum(&mut of().map(|e| e.cents)) }
+        })
+        .collect();
+    let mut res = ImportResult {
+        saved: false,
+        id: None,
+        check_ins: 0,
+        balances: 0,
+        movements: 0,
+        from: expenses.iter().map(|e| e.date).min(),
+        to: expenses.iter().map(|e| e.date).max(),
+        flags: vec![],
+        expenses: Some(ExpenseImport { count: expenses.len(), total: sum(&mut expenses.iter().map(|e| e.cents)), new_categories, rows }),
+    };
+    if q.preview {
+        return Ok((StatusCode::OK, Json(res)));
+    }
+    let name = q.name.unwrap_or_else(|| "expenses.csv".into());
+    res.id = Some(store.add_expense_import(&name, &parsed.new_categories, &expenses)?);
+    res.saved = true;
+    Ok((StatusCode::CREATED, Json(res)))
+}
+
+/// Every expense, as CSV in the expenses import layout (see docs/IMPORT.md),
+/// oldest first.
+#[utoipa::path(get, path = "/api/export/expenses.csv", responses((status = 200, description = "CSV file", content_type = "text/csv", body = String)))]
+pub(crate) async fn export_expenses(State(s): State<AppState>) -> ApiResult<Response> {
+    let store = s.lock().unwrap();
+    let (accounts, categories) = (store.accounts()?, store.categories()?);
+    let by_id: HashMap<i64, &Category> = categories.iter().map(|c| (c.id, c)).collect();
+    let mut w = csv::Writer::from_writer(vec![]);
+    w.write_record(["date", "amount", "group", "category", "note", "type", "account"]).map_err(internal)?;
+    for e in store.expenses(None, None, None)?.iter().rev() {
+        let c = by_id[&e.category_id];
+        let account = accounts.iter().find(|a| Some(a.id) == e.account_id).map_or("", |a| &a.name);
+        let kind = if c.fixed { "fixed" } else { "variable" };
+        w.write_record([&e.date.to_string(), &csv_amount(e.cents), &c.group, &c.name, e.note.as_deref().unwrap_or(""), kind, account]).map_err(internal)?;
+    }
+    let today = chrono::Local::now().date_naive();
+    Ok(attachment(format!("snowbank-expenses-{today}.csv"), "text/csv", w.into_inner().map_err(internal)?))
 }

@@ -81,7 +81,8 @@ export const getLoans = () => call<Payoff[]>('GET', '/api/loans');
 export const setLoan = (id: number, body: LoanDetails) => call<LoanDetails>('PUT', `/api/accounts/${id}/loan`, body);
 export const setDataFolder = (path: string) => call<Status>('PUT', '/api/data-folder', { path });
 export const getImports = () => call<ImportBatch[]>('GET', '/api/imports');
-export async function importHistory(layout: 'wide' | 'long', name: string, csv: string, preview: boolean): Promise<ImportResult> {
+export type Layout = 'wide' | 'long' | 'expenses';
+export async function importHistory(layout: Layout, name: string, csv: string, preview: boolean): Promise<ImportResult> {
   const q = new URLSearchParams({ layout, name, preview: String(preview) });
   const res = await fetch(`/api/imports?${q}`, { method: 'POST', headers: { 'content-type': 'text/csv' }, body: csv });
   const body = await res.json();

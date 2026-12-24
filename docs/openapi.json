@@ -933,6 +933,27 @@
         }
       }
     },
+    "/api/export/expenses.csv": {
+      "get": {
+        "tags": [
+          "expenses"
+        ],
+        "summary": "Every expense, as CSV in the expenses import layout (see docs/IMPORT.md),\noldest first.",
+        "operationId": "export_expenses",
+        "responses": {
+          "200": {
+            "description": "CSV file",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/export/records.csv": {
       "get": {
         "tags": [],
@@ -1033,13 +1054,13 @@
       },
       "post": {
         "tags": [],
-        "summary": "Imports history from a CSV file (the request body), in the wide or long\nlayout. The accounts must exist already. With `preview=true`, checks the\nfile and returns the result without saving.",
+        "summary": "Imports history from a CSV file (the request body), in the wide, long\nor expenses layout. The accounts must exist already; the expenses layout\nadds the categories it needs. With `preview=true`, checks the\nfile and returns the result without saving.",
         "operationId": "add_import",
         "parameters": [
           {
             "name": "layout",
             "in": "query",
-            "description": "\"wide\" or \"long\" (see docs/IMPORT.md).",
+            "description": "\"wide\", \"long\" or \"expenses\" (see docs/IMPORT.md).",
             "required": true,
             "schema": {
               "type": "string"
@@ -1113,7 +1134,7 @@
     "/api/imports/{id}": {
       "delete": {
         "tags": [],
-        "summary": "Undoes an import: deletes the check-ins it created.",
+        "summary": "Undoes an import: deletes the check-ins or expenses it created, and the\ncategories it added that no other expense uses.",
         "operationId": "delete_import",
         "parameters": [
           {
@@ -2328,6 +2349,39 @@
           }
         }
       },
+      "ExpenseImport": {
+        "type": "object",
+        "description": "What an expenses import holds, beyond the counts every import has.",
+        "required": [
+          "count",
+          "total",
+          "new_categories",
+          "rows"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "new_categories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ImportedCategory"
+            },
+            "description": "Categories Snowbank doesn't have yet; importing adds them."
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FlaggedRow"
+            },
+            "description": "Rows worth a look, in file order. They are imported all the same."
+          },
+          "total": {
+            "$ref": "#/components/schemas/Cents"
+          }
+        }
+      },
       "Export": {
         "type": "object",
         "required": [
@@ -2456,6 +2510,49 @@
           "withdraw_redeposit",
           "over_contribution"
         ]
+      },
+      "FlaggedRow": {
+        "type": "object",
+        "required": [
+          "row",
+          "date",
+          "cents",
+          "group",
+          "category",
+          "reasons"
+        ],
+        "properties": {
+          "category": {
+            "type": "string"
+          },
+          "cents": {
+            "$ref": "#/components/schemas/Cents"
+          },
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "group": {
+            "type": "string"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reasons": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RowFlag"
+            }
+          },
+          "row": {
+            "type": "integer",
+            "description": "The line in the file; the header is 1.",
+            "minimum": 0
+          }
+        }
       },
       "Frequency": {
         "type": "string",
@@ -2606,13 +2703,19 @@
           "imported_at",
           "name",
           "layout",
-          "check_ins"
+          "check_ins",
+          "expenses"
         ],
         "properties": {
           "check_ins": {
             "type": "integer",
             "format": "int64",
             "description": "Number of check-ins it created."
+          },
+          "expenses": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Number of expenses it created."
           },
           "id": {
             "type": "integer",
@@ -2624,7 +2727,7 @@
           },
           "layout": {
             "type": "string",
-            "description": "\"wide\" or \"long\" (see docs/IMPORT.md)."
+            "description": "\"wide\", \"long\" or \"expenses\" (see docs/IMPORT.md)."
           },
           "name": {
             "type": "string",
@@ -2649,6 +2752,17 @@
           "check_ins": {
             "type": "integer",
             "minimum": 0
+          },
+          "expenses": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ExpenseImport",
+                "description": "For the expenses layout; null otherwise."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "flags": {
             "type": "array",
@@ -2686,6 +2800,35 @@
               "null"
             ],
             "format": "date"
+          }
+        }
+      },
+      "ImportedCategory": {
+        "type": "object",
+        "required": [
+          "group",
+          "name",
+          "fixed",
+          "count",
+          "total"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "description": "Its expenses in the file.",
+            "minimum": 0
+          },
+          "fixed": {
+            "type": "boolean"
+          },
+          "group": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "total": {
+            "$ref": "#/components/schemas/Cents"
           }
         }
       },
@@ -3518,6 +3661,14 @@
           "ok",
           "cushion",
           "over"
+        ]
+      },
+      "RowFlag": {
+        "type": "string",
+        "enum": [
+          "zero",
+          "repeat",
+          "recorded"
         ]
       },
       "Runway": {

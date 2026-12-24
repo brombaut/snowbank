@@ -11,7 +11,7 @@ use std::ops::{Add, Sub};
 use utoipa::ToSchema;
 
 /// Money as integer cents. Not interchangeable with plain integers.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize, ToSchema)]
 #[serde(transparent)]
 pub struct Cents(pub i64);
 
@@ -351,10 +351,12 @@ pub struct ImportBatch {
     pub imported_at: String,
     /// The file name, as given.
     pub name: String,
-    /// "wide" or "long" (see docs/IMPORT.md).
+    /// "wide", "long" or "expenses" (see docs/IMPORT.md).
     pub layout: String,
     /// Number of check-ins it created.
     pub check_ins: i64,
+    /// Number of expenses it created.
+    pub expenses: i64,
 }
 
 /// A check-in not yet saved: what an import produces.
