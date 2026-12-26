@@ -114,9 +114,10 @@ export const updateExpense = (id: number, body: ExpenseEntry) => call<Expense>('
 export const deleteExpense = (id: number) => call<void>('DELETE', `/api/expenses/${id}`);
 export type Spending = S['Spending'];
 export type Figures = S['Figures'];
-/** `period`: '' for all dates, '2026' or '2026-11'. `filter`: 'all', 'g:Food' or a category id. */
-export function getSpending(period: string, filter: string) {
-  const q = new URLSearchParams({ period: period || 'all' });
+/** `period`: '' for all dates, '2026' or '2026-11'. `filter`: 'all', 'g:Food' or a category id.
+ *  `months`: how many months a month is shown among. */
+export function getSpending(period: string, filter: string, months: number) {
+  const q = new URLSearchParams({ period: period || 'all', months: String(months) });
   if (filter.startsWith('g:')) q.set('group', filter.slice(2));
   else if (filter !== 'all') q.set('category_id', filter);
   return call<Spending | null>('GET', `/api/spending?${q}`);

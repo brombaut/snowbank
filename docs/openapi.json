@@ -1846,6 +1846,20 @@
             }
           },
           {
+            "name": "months",
+            "in": "query",
+            "description": "How many months a month is shown among and averaged over, 1 to 1200. Defaults to 12.",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
             "name": "group",
             "in": "query",
             "description": "Counts only this category group.",

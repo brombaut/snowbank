@@ -73,6 +73,25 @@
     if (filter !== 'all' && !categories.some((c) => inFilter(c.id))) filter = 'all';
   });
 
+  /** How many months the chart shows; all is more than anyone has. */
+  const ALL = 1200;
+  let months_shown = $state(12);
+  /** Months from the first expense to the last. */
+  const recorded = $derived.by(() => {
+    if (!expenses.length) return 0;
+    const n = (d: string) => Number(d.slice(0, 4)) * 12 + Number(d.slice(5, 7));
+    return n(expenses[0].date) - n(expenses[expenses.length - 1].date) + 1;
+  });
+  /** The ranges that show less than everything, then all. */
+  const ranges = $derived(
+    recorded <= 12
+      ? []
+      : [
+          ...([[12, 'chart.range_1y'], [24, 'chart.range_2y'], [36, 'chart.range_3y'], [60, 'chart.range_5y']] as const).filter(([n]) => n < recorded),
+          [ALL, 'chart.range_all'] as const,
+        ],
+  );
+
   let report = $state.raw<Spending | null>(null);
   // The figures for the period and category shown, again whenever a record changes.
   $effect(() => {
@@ -81,7 +100,7 @@
       return;
     }
     let current = true;
-    getSpending(period, filter).then(
+    getSpending(period, filter, months_shown).then(
       (r) => current && (report = r),
       (e) => current && (data.error = String(e.message ?? e)),
     );
@@ -147,7 +166,7 @@
   <CategorySheet {categories} {counts} {act} />
 {:else if loaded}
   {#if report}
-    <SpendingSummary {report} {period} choose={(p) => (period = p)} />
+    <SpendingSummary {report} {period} choose={(p) => (period = p)} {ranges} bind:months={months_shown} />
     {#if !/^\d+$/.test(filter)}
       {#key filter}<SpendingComparison {report} month={period.length === 7} open={filter !== 'all'} />{/key}
     {/if}

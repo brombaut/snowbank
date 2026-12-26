@@ -48,6 +48,8 @@ move items between the other lists as plans change.
 | 24 Dec 2026 | Sidebar grouped by topic: what you have (with Check-in), what comes in and goes out, setup |
 | 24 Dec 2026 | Pay records: gross, taxable benefits, deductions, taxes and take-home, and other income; a Pay page with totals by year, pay added, edited and deleted in the sheet; history import from a CSV file with a preview, undone as a whole; CSV export |
 | 24 Dec 2026 | Pay page: gross pay by month as bars split into take-home, taxes and deductions, over a sheet with the share kept; a year's gross, take-home, taxes and share kept next to the same days of the year before |
+| 25 Dec 2026 | Chart colours by topic: orange for expenses, green for pay, teal and blue for what you have; on the Expenses page, green for less spent and red for more |
+| 25 Dec 2026 | Expenses chart: 1, 2, 3 or 5 years or all, one bar per month, with the average over the months shown |
 
 **Now**: Alpha in real use. Real net worth data goes in, and feedback is
 fixed as it comes.

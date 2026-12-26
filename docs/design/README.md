@@ -11,7 +11,7 @@ All figures in the mocks are synthetic.
 1. **The sheet is the interface.** Data lives in ruled tables (hairlines, a labelled header row, subtotals and double-ruled totals) so it reads like a well-kept ledger. No column letters or row numbers: nothing in the app refers to a cell, so they would only be decoration. Charts back the sheet up; they never replace it.
 2. **Ink vs. pencil.** A figure the user recorded or confirmed is set in `ink`. A figure the app projected or estimated is set in `pencil`, in italics. Projected columns sit on `pencil-tint`. This is the most important rule in the system: the user must always see which numbers are facts and which are forecasts.
 3. **Show your working.** Every total can be traced: statements read top to bottom (room on 1 Jan − contributions = available), with a single rule above a subtotal and a double rule under a total, as on paper. Sources and as-of dates are always shown.
-4. **One brand colour, used sparingly.** `ice`, a deep teal, is the brand colour in the interface. Its lighter steps `ice-mid` and `ice-pale` appear only in the logo and as chart series. Red ink (`debit`) is for liabilities and negatives, never decoration. Each account also has a colour the user picks from a grid of `account-*` tokens: ten colour families (red, orange, yellow, green, teal, blue, indigo, purple, pink, brown), one per row, each in four shades from 1 (light) to 4 (dark) across. New accounts take the third shades first, in an order that keeps neighbours apart in hue. The colour appears as a swatch beside the account name and as the account's series in charts, never as text colour.
+4. **One brand colour, used sparingly.** `ice`, a deep teal, is the brand colour in the interface. Its lighter steps `ice-mid` and `ice-pale` appear only in the logo and as chart series. Charts take a colour by topic, so a page is recognizable at a glance: teal and the blues for what you have, burnt orange (`chart-spent`) for spending, green (`chart-pay`) for pay. Buttons, links and selection stay `ice` on every page. Red ink (`debit`) is for liabilities, negatives and spending more than before, never decoration. Each account also has a colour the user picks from a grid of `account-*` tokens: ten colour families (red, orange, yellow, green, teal, blue, indigo, purple, pink, brown), one per row, each in four shades from 1 (light) to 4 (dark) across. New accounts take the third shades first, in an order that keeps neighbours apart in hue. The colour appears as a swatch beside the account name and as the account's series in charts, never as text colour.
 5. **Calm by default.** Flags are margin notes, not pop-ups. No confetti, no streaks, no gradients, no dark theme.
 
 ## Content fundamentals
@@ -31,6 +31,7 @@ All figures in the mocks are synthetic.
 | Headline figure: whole dollars with `$` (`figure-xl`) | `$414,461` |
 | Negatives and liabilities: parentheses **and** `debit` | `(262,410.33)` |
 | Positive change: leading `+` and `ice` | `+7,601.85` |
+| Spending compared: `less-spent` green for less, `debit` for more, always with the word | `351 less` |
 | Projected: `pencil` + italic; unpublished estimate adds a dotted underline | *`14,380.00`* |
 | Nothing recorded: an em dash in `ink-3` | `—` |
 | Dates in inputs: ISO; in text: `1 Dec 2026` | `2026-12-01` |
@@ -45,7 +46,7 @@ French (1.0) formats as `1 234,56 $`; keep columns wide enough for it.
 - **Shape:** square cells (`radius-0`), 2px on controls (`radius-1`), 4px on panels (`radius-2`) and nothing rounder.
 - **Depth:** one shadow, `shadow-sheet`: a sheet resting on the desk. Otherwise borders.
 - **States in the sheet:** selected row `ice-tint`; the cell being edited gets a 2px `ice` outline; a flagged row `caution-tint`; an error row `debit-tint`; a projected column `pencil-tint`.
-- **Charts:** flat fills from the palette, 1px `rule` gridlines, mono 11px axis labels, a legend in words. Recorded series are solid `ink` or `ice` (then `ice-mid`, `ice-pale` for further series); projected series are dashed `pencil` with a word label, no tinted field. Figures belong in the sheet or in labels on the chart. The one exception: hovering a column of a chart drawn over a sheet shows a box repeating that column of the sheet, with each series' swatch, so nothing in it is new. Otherwise tooltips only explain what a button or control does.
+- **Charts:** flat fills from the palette, 1px `rule` gridlines, mono 11px axis labels, a legend in words. Recorded series are solid `ink` or `ice` (then `ice-mid`, `ice-pale` for further series), or the topic's colour and its lighter steps on Expenses and Pay; projected series are dashed `pencil` with a word label, no tinted field. Figures belong in the sheet or in labels on the chart. The one exception: hovering a column of a chart drawn over a sheet shows a box repeating that column of the sheet, with each series' swatch, so nothing in it is new; where the columns are too many for a sheet (several years by month), the box holds the figures. Otherwise tooltips only explain what a button or control does.
 
 ## Logo
 

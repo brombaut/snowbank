@@ -117,8 +117,9 @@ pub(crate) fn compared_to((from, end): Span, last_end: NaiveDate, today: NaiveDa
 }
 
 /// `picked` holds the expenses to count; `first` and `last` are the first and
-/// last days with any expense, picked or not.
-pub fn spending(picked: &[&Expense], categories: &[Category], first: NaiveDate, last: NaiveDate, period: Period, today: NaiveDate) -> Spending {
+/// last days with any expense, picked or not. A month is shown among `months`
+/// months, or as many as are recorded.
+pub fn spending(picked: &[&Expense], categories: &[Category], first: NaiveDate, last: NaiveDate, period: Period, months: u32, today: NaiveDate) -> Spending {
     let (first, last_end, this) = (month_start(first), month_end(last), month_start(today));
     let (from, end) = match period {
         Period::Month(m) => (month_start(m), month_end(m)),
@@ -134,11 +135,11 @@ pub fn spending(picked: &[&Expense], categories: &[Category], first: NaiveDate, 
     }
     .filter(|p| p.0 >= first);
     let spans: Vec<Span> = match period {
-        // The latest 12 months while the month is one of them, else its year.
+        // The latest months while the month is one of them, else those up to the end of its year.
         Period::Month(_) => {
             let latest = month_start(last_end).max(from);
-            let until = if from > latest - Months::new(12) { latest } else { jan1(from.year()) + Months::new(11) };
-            months_between((until - Months::new(11)).max(first.min(from)), until)
+            let until = if from > latest - Months::new(months) { latest } else { jan1(from.year()) + Months::new(11) };
+            months_between((until - Months::new(months - 1)).max(first.min(from)), until)
         }
         Period::Year(_) => months_between(from, end),
         Period::All => vec![],

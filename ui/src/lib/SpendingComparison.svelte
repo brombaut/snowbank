@@ -31,7 +31,7 @@
   {#if r.total.average != null}<td class="r"><Amount cents={f.average} whole /></td>{/if}
   {#if compared}
     {@const d = Math.round(difference(f) / 100) * 100}
-    <td class="r cfp-num">{d === 0 ? '—' : t(d > 0 ? 'spending.more' : 'spending.less', { amount: formatWhole(d) })}</td>
+    <td class="r cfp-num"><span class:is-less={d < 0} class:is-more={d > 0}>{d === 0 ? '—' : t(d > 0 ? 'spending.more' : 'spending.less', { amount: formatWhole(d) })}</span></td>
   {/if}
 {/snippet}
 
@@ -74,7 +74,7 @@
         {#if r.total.average != null}<td class="r"><Amount cents={r.total.average} whole /></td>{/if}
         {#if compared}
           {@const d = Math.round(difference(r.total) / 100) * 100}
-          <td class="r cfp-num">{d === 0 ? '—' : t(d > 0 ? 'spending.more' : 'spending.less', { amount: formatWhole(d) })}</td>
+          <td class="r cfp-num"><span class:is-less={d < 0} class:is-more={d > 0}>{d === 0 ? '—' : t(d > 0 ? 'spending.more' : 'spending.less', { amount: formatWhole(d) })}</span></td>
         {/if}
       </tr>
     </tbody>
@@ -85,9 +85,9 @@
   .sheet { overflow: hidden; }
   .chart { width: 32%; }
   .bar { position: relative; height: 12px; }
-  .bar b { position: absolute; inset: 0 auto 0 0; background: var(--ice); }
+  .bar b { position: absolute; inset: 0 auto 0 0; background: var(--chart-spent); }
   .category .bar { height: 8px; }
-  .category .bar b { background: var(--ice-mid); }
+  .category .bar b { background: var(--chart-spent-mid); }
   .bar i { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; background: var(--ink); }
   .key { display: flex; align-items: center; gap: var(--space-2); }
   .key i { width: 2px; height: 16px; background: var(--ink); }

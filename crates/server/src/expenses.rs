@@ -356,6 +356,8 @@ pub(crate) async fn export_expenses(State(s): State<AppState>) -> ApiResult<Resp
 pub(crate) struct SpendingQuery {
     /// A month (2026-11), a year (2026) or "all". Defaults to the latest month with expenses.
     period: Option<String>,
+    /// How many months a month is shown among and averaged over, 1 to 1200. Defaults to 12.
+    months: Option<u32>,
     /// Counts only this category group.
     group: Option<String>,
     /// Counts only this category.
@@ -383,6 +385,10 @@ pub(crate) async fn spending(State(s): State<AppState>, Query(q): Query<Spending
             _ => return Err(bad(format!("“{p}” is not a period; use a month (2026-11), a year (2026) or all."))),
         },
     };
+    let months = q.months.unwrap_or(12);
+    if !(1..=1200).contains(&months) {
+        return Err(bad("The number of months must be from 1 to 1200."));
+    }
     let counted: HashSet<i64> = categories
         .iter()
         .filter(|c| q.category_id.is_none_or(|id| c.id == id) && q.group.as_deref().is_none_or(|g| same(&c.group, g)))
@@ -390,5 +396,5 @@ pub(crate) async fn spending(State(s): State<AppState>, Query(q): Query<Spending
         .collect();
     let picked: Vec<&Expense> = expenses.iter().filter(|e| counted.contains(&e.category_id)).collect();
     let today = q.as_of.unwrap_or_else(|| chrono::Local::now().date_naive());
-    Ok(Json(Some(engine::spending::spending(&picked, &categories, first.date, last.date, period, today))))
+    Ok(Json(Some(engine::spending::spending(&picked, &categories, first.date, last.date, period, months, today))))
 }

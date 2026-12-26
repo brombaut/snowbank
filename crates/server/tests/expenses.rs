@@ -282,6 +282,12 @@ async fn spending_compared_with_earlier_months() {
     for month in ["2025-06", "2026-01", "2026-02", "2026-03"] {
         assert_eq!(get(&format!("period={month}")).await["month_average"], 1_354_55, "{month}");
     }
+    // Two years by month: all 17 recorded, November 2024 to March 2026. The
+    // average is (15 x 1,300.00 + 1,900.00) / 16 = 1,337.50.
+    let long = get("period=2026-02&months=24").await;
+    let columns = long["columns"].as_array().unwrap();
+    assert_eq!((columns.len(), &columns[0]["from"], &columns[16]["from"]), (17, &json!("2024-11-01"), &json!("2026-03-01")));
+    assert_eq!((&long["month_average"], &long["total"]["amount"]), (&json!(1_337_50), &json!(1_900_00)));
     assert_eq!(march["previous_to"], "2026-02-15");
 
     // An older month shows its own year. The first month has none before it.

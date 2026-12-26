@@ -14,7 +14,7 @@
 
   const LABEL = 120; // px, the sheet's first column
   const parts = ['take_home', 'taxes', 'deductions'] as const;
-  const colours = { take_home: 'ice', taxes: 'ice-mid', deductions: 'ice-pale' };
+  const colours = { take_home: 'chart-pay', taxes: 'chart-pay-mid', deductions: 'chart-pay-pale' };
   const before = $derived(r.previous_from && r.previous_to ? formatSpan(r.previous_from, r.previous_to) : '');
   const dollars = (cents: number) => (cents < 0 ? '-' : '') + formatHeadline(cents);
   const percent = (v: number | null | undefined) => (v == null ? '—' : `${v.toFixed(1)}%`);
