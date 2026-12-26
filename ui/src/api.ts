@@ -134,3 +134,7 @@ export const getPayReport = (year: string) => call<PayReport | null>('GET', `/ap
 export const addPay = (body: PayEntry) => call<Pay>('POST', '/api/pay', body);
 export const updatePay = (id: number, body: PayEntry) => call<Pay>('PUT', `/api/pay/${id}`, body);
 export const deletePay = (id: number) => call<void>('DELETE', `/api/pay/${id}`);
+
+export type Milestones = S['Milestones'];
+export type Stretch = S['Stretch'];
+export const getMilestones = () => call<Milestones | null>('GET', '/api/milestones');

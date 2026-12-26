@@ -56,6 +56,7 @@ pub fn app(store: Store) -> Router {
         .route("/api/expenses", get(expenses::list_expenses).post(expenses::add_expense))
         .route("/api/spending", get(expenses::spending))
         .route("/api/expenses/{id}", axum::routing::put(expenses::update_expense).delete(expenses::delete_expense))
+        .route("/api/milestones", get(milestones))
         .route("/api/pay", get(pay::list_pay).post(pay::add_pay))
         .route("/api/pay/years", get(pay::pay_years))
         .route("/api/pay/report", get(pay::pay_report))
@@ -71,7 +72,7 @@ pub fn app(store: Store) -> Router {
 #[derive(OpenApi)]
 #[openapi(
     info(title = "Snowbank API", description = "Local API of a Snowbank server. Amounts are integer cents; dates are YYYY-MM-DD."),
-    paths(list_accounts, add_account, update_account, list_check_ins, add_check_in, get_draft, put_draft, delete_draft, finish_draft, delete_check_in, list_imports, add_import, delete_import, net_worth, change, history, pace, get_pace_assumptions, put_pace_assumptions, get_profile, put_profile, list_loans, set_loan, export_json, export_csv, expenses::export_expenses, room, list_room_starts, add_room_start, delete_room_start, expenses::list_categories, expenses::add_category, expenses::update_category, expenses::rename_group, expenses::delete_category, expenses::list_expenses, expenses::add_expense, expenses::update_expense, expenses::delete_expense, expenses::spending, pay::list_pay, pay::pay_years, pay::pay_report, pay::add_pay, pay::update_pay, pay::delete_pay, pay::export_pay, status, set_data_folder)
+    paths(list_accounts, add_account, update_account, list_check_ins, add_check_in, get_draft, put_draft, delete_draft, finish_draft, delete_check_in, list_imports, add_import, delete_import, net_worth, change, history, pace, get_pace_assumptions, put_pace_assumptions, get_profile, put_profile, list_loans, set_loan, export_json, export_csv, expenses::export_expenses, room, list_room_starts, add_room_start, delete_room_start, expenses::list_categories, expenses::add_category, expenses::update_category, expenses::rename_group, expenses::delete_category, expenses::list_expenses, expenses::add_expense, expenses::update_expense, expenses::delete_expense, expenses::spending, milestones, pay::list_pay, pay::pay_years, pay::pay_report, pay::add_pay, pay::update_pay, pay::delete_pay, pay::export_pay, status, set_data_folder)
 )]
 pub struct ApiDoc;
 
@@ -806,29 +807,58 @@ async fn pace(State(s): State<AppState>, Query(q): Query<PaceQuery>) -> ApiResul
         years: q.years.or(saved.years),
         birth_year: store.profile()?.birth_year,
     };
-    // Month ends from the first check-in to today.
-    let past = match check_ins.iter().map(|c| c.date).filter(|d| *d <= today).min() {
-        Some(first) => {
-            let mut ends = vec![first];
-            let mut m = first.with_day(1).expect("day 1") + chrono::Months::new(1);
-            while m - chrono::Days::new(1) < today {
-                if m - chrono::Days::new(1) > first {
-                    ends.push(m - chrono::Days::new(1));
-                }
-                m = m + chrono::Months::new(1);
-            }
-            if today > first {
-                ends.push(today);
-            }
-            let balances = engine::balances_of(&check_ins);
-            engine::pace::past(&engine::history(&accounts, &check_ins, &ends), &engine::net_worth(&accounts, &balances, first))
-        }
-        None => vec![],
-    };
+    let past = investments_past(&accounts, &check_ins, today);
     let mut p = engine::pace::pace(&history, last_check_in, &now, past, &o);
     let room = engine::room::room(&accounts, &check_ins, &store.room_starts()?, &store.profile()?, today);
     p.runway = engine::room::runway(&room, p.assumptions.monthly_savings);
     Ok(Json(p))
+}
+
+/// Investments at the first check-in, each month end since, and `until`, whose
+/// balances are the last on or before it.
+fn investments_past(accounts: &[Account], check_ins: &[CheckIn], until: NaiveDate) -> Vec<engine::pace::ProjectionPoint> {
+    let Some(first) = check_ins.iter().map(|c| c.date).filter(|d| *d <= until).min() else { return vec![] };
+    let mut ends = vec![first];
+    let mut m = first.with_day(1).expect("day 1") + chrono::Months::new(1);
+    while m - chrono::Days::new(1) < until {
+        if m - chrono::Days::new(1) > first {
+            ends.push(m - chrono::Days::new(1));
+        }
+        m = m + chrono::Months::new(1);
+    }
+    if until > first {
+        ends.push(until);
+    }
+    engine::pace::past(&engine::history(accounts, check_ins, &ends), &engine::net_worth(accounts, &engine::balances_of(check_ins), first))
+}
+
+#[derive(Deserialize, IntoParams)]
+struct MilestonesQuery {
+    /// Leaves out later check-ins. Defaults to today.
+    as_of: Option<NaiveDate>,
+}
+
+/// When each round amount invested was reached, and what it took. Null when
+/// nothing was ever invested.
+#[utoipa::path(get, path = "/api/milestones", params(MilestonesQuery), responses((status = 200, body = Option<engine::milestones::Milestones>)))]
+async fn milestones(State(s): State<AppState>, Query(q): Query<MilestonesQuery>) -> ApiResult<Json<Option<engine::milestones::Milestones>>> {
+    let today = q.as_of.unwrap_or_else(|| chrono::Local::now().date_naive());
+    let store = s.lock().unwrap();
+    let (accounts, check_ins) = (store.accounts()?, store.check_ins()?);
+    let Some(last) = check_ins.iter().map(|c| c.date).filter(|d| *d <= today).max() else { return Ok(Json(None)) };
+    // A check-in early in a month is usually the month before's end (see
+    // engine::history), which reads it only when the last end is later.
+    let early = last.day() <= 15;
+    let mut points = investments_past(&accounts, &check_ins, if early { last + chrono::Days::new(1) } else { last });
+    if early && points.len() > 1 {
+        let n = points.len();
+        if points[n - 1].investments == points[n - 2].investments {
+            points.pop();
+        } else {
+            points[n - 1].date = last;
+        }
+    }
+    Ok(Json(engine::milestones::milestones(&points)))
 }
 
 #[derive(Serialize, ToSchema)]

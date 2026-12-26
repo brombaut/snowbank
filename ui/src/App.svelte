@@ -2,6 +2,7 @@
   import { data, run } from './data.svelte';
   import { formatWhen, t, type Key } from './i18n';
   import Logo from './lib/Logo.svelte';
+  import Milestones from './pages/Milestones.svelte';
   import NetWorth from './pages/NetWorth.svelte';
   import CheckIn from './pages/CheckIn.svelte';
   import Accounts from './pages/Accounts.svelte';
@@ -12,10 +13,11 @@
   import SavingsPace from './pages/SavingsPace.svelte';
   import Room from './pages/Room.svelte';
 
-  // Hash routes: #/, #/check-in, #/room, #/pace, #/expenses, #/pay, #/accounts, #/import
+  // Hash routes: #/, #/milestones, #/check-in, #/room, #/pace, #/expenses, #/pay, #/accounts, #/import
   const pages = [
     // By topic, a line before each group: what you have, what comes in and goes out, setup.
     { path: '', label: 'nav.net_worth', page: NetWorth },
+    { path: 'milestones', label: 'nav.milestones', page: Milestones },
     { path: 'pace', label: 'nav.pace', page: SavingsPace },
     { path: 'room', label: 'nav.room', page: Room },
     { path: 'check-in', label: 'nav.check_in', page: CheckIn },

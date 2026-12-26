@@ -494,8 +494,8 @@ async fn savings_pace() {
 async fn milestones() {
     let dir = temp_dir();
     let app = server::app(open(&dir).unwrap());
-    let (_, p) = call(&app, "GET", "/api/pace?as_of=2025-01-31", None).await;
-    assert_eq!(p["milestones"], json!([]), "nothing recorded");
+    let get = async |as_of: &str| call(&app, "GET", &format!("/api/milestones?as_of={as_of}"), None).await.1;
+    assert_eq!(get("2025-01-31").await, Value::Null, "nothing recorded");
     let tfsa = add_account(&app, json!({"name": "TFSA", "kind": "tfsa"})).await;
     let chq = add_account(&app, json!({"name": "Chequing", "kind": "cash"})).await;
     for (date, t, put) in [
@@ -511,31 +511,33 @@ async fn milestones() {
         let (s, r) = call(&app, "POST", "/api/check-ins", Some(json!({"date": date, "balances": balances, "movements": movements}))).await;
         assert_eq!(s, StatusCode::CREATED, "{r}");
     }
-    let get = async |q: &str| call(&app, "GET", &format!("/api/pace?fees_pct=0&{q}"), None).await.1["milestones"].clone();
-    let short = |m: &Value| -> Vec<(i64, String, bool, i64)> {
-        m.as_array().unwrap().iter().map(|m| (m["amount"].as_i64().unwrap() / 100, m["date"].as_str().unwrap().into(), m["projected"].as_bool().unwrap(), m["months"].as_i64().unwrap())).collect()
-    };
 
-    // 10,000.00 a month, no growth: 210,000 + 9 x 10,000 = 300,000 in March.
-    // To 200,000: +109,000 since February, 100,000 of it put in.
-    let m = get("as_of=2025-06-30&return_pct=0&inflation_pct=0&monthly_savings=1000000").await;
-    assert_eq!(m[0], json!({"amount": 100_000_00, "date": "2025-02-28", "projected": false, "from": "2025-01-31", "months": 1, "put_in": 10_000_00, "growth": 11_000_00}));
-    assert_eq!(m[1], json!({"amount": 200_000_00, "date": "2025-06-30", "projected": false, "from": "2025-02-28", "months": 4, "put_in": 100_000_00, "growth": 9_000_00}));
-    assert_eq!(m[2], json!({"amount": 300_000_00, "date": "2026-03-30", "projected": true, "from": "2025-06-30", "months": 9, "put_in": 90_000_00, "growth": 0}));
-    assert_eq!(short(&m)[3..], [(400_000, "2027-01-30".into(), true, 10), (500_000, "2027-11-30".into(), true, 10)]);
+    // To 200,000: +109,000 since February, 100,000 of it put in. Then nothing
+    // since; months after the last check-in don't count.
+    let m = get("2025-07-31").await;
+    assert_eq!(m["reached"], json!([
+        {"amount": 100_000_00, "stretch": {"from": "2025-01-31", "to": "2025-02-28", "months": 1, "start": 80_000_00, "end": 101_000_00, "put_in": 10_000_00, "growth": 11_000_00}},
+        {"amount": 200_000_00, "stretch": {"from": "2025-02-28", "to": "2025-06-30", "months": 4, "start": 101_000_00, "end": 210_000_00, "put_in": 100_000_00, "growth": 9_000_00}},
+    ]));
+    assert_eq!((&m["since"]["from"], &m["since"]["to"], &m["since"]["end"]), (&json!("2025-06-30"), &json!("2025-06-30"), &json!(210_000_00)));
+    let points = m["points"].as_array().unwrap();
+    assert_eq!((points.len(), &points[2]), (6, &json!({"date": "2025-03-31", "investments": 95_000_00})));
 
-    // In the dollars of the day. 10% return and inflation: after 7 months
-    // 280,000 x 1.1^(7/12) = 296,013; after 8, 290,000 x 1.1^(8/12) = 309,026.
-    let m = get("as_of=2025-06-30&return_pct=10&inflation_pct=10&monthly_savings=1000000").await;
-    assert_eq!(short(&m)[2], (300_000, "2026-02-28".into(), true, 8));
+    // A check-in on 1 August is July's end, not a point of its own.
+    let balances = json!([{"account_id": tfsa, "cents": 220_000_00}]);
+    call(&app, "POST", "/api/check-ins", Some(json!({"date": "2025-08-01", "balances": balances}))).await;
+    let m = get("2025-12-31").await;
+    assert_eq!(m["points"].as_array().unwrap()[6..], [json!({"date": "2025-07-31", "investments": 220_000_00})]);
+    assert_eq!((&m["since"]["months"], &m["since"]["growth"]), (&json!(1), &json!(10_000_00)));
 
-    // Never reached: nothing projected.
-    let m = get("as_of=2025-06-30&return_pct=0&inflation_pct=0&monthly_savings=0").await;
-    assert_eq!(short(&m).len(), 2);
+    // As of April: 100,000 reached, and 5,000 more since, with 10,000 put in.
+    let m = get("2025-04-30").await;
+    assert_eq!(m["reached"].as_array().unwrap().len(), 1);
+    assert_eq!(m["since"], json!({"from": "2025-02-28", "to": "2025-04-30", "months": 2, "start": 101_000_00, "end": 106_000_00, "put_in": 10_000_00, "growth": -5_000_00}));
 
-    // Under 100,000 the steps are 25,000, from the first one not yet passed.
-    let m = get("as_of=2025-01-31&return_pct=0&inflation_pct=0&monthly_savings=1000000").await;
-    assert_eq!(short(&m), [(100_000, "2025-03-31".into(), true, 2), (125_000, "2025-06-30".into(), true, 3), (150_000, "2025-08-31".into(), true, 2)]);
+    // One check-in under 100,000: nothing reached yet.
+    let m = get("2025-02-01").await;
+    assert_eq!((&m["reached"], &m["since"]["months"], &m["since"]["end"]), (&json!([]), &json!(0), &json!(80_000_00)));
 
     drop(app);
     std::fs::remove_dir_all(&dir).unwrap();
