@@ -4,6 +4,7 @@
   import Logo from './lib/Logo.svelte';
   import Milestones from './pages/Milestones.svelte';
   import NetWorth from './pages/NetWorth.svelte';
+  import CashFlow from './pages/CashFlow.svelte';
   import CheckIn from './pages/CheckIn.svelte';
   import Accounts from './pages/Accounts.svelte';
   import Expenses from './pages/Expenses.svelte';
@@ -13,7 +14,7 @@
   import SavingsPace from './pages/SavingsPace.svelte';
   import Room from './pages/Room.svelte';
 
-  // Hash routes: #/, #/milestones, #/check-in, #/room, #/pace, #/expenses, #/pay, #/accounts, #/import
+  // Hash routes: #/, #/milestones, #/check-in, #/room, #/pace, #/cash-flow, #/expenses, #/pay, #/accounts, #/import
   const pages = [
     // By topic, a line before each group: what you have, what comes in and goes out, setup.
     { path: '', label: 'nav.net_worth', page: NetWorth },
@@ -21,7 +22,8 @@
     { path: 'pace', label: 'nav.pace', page: SavingsPace },
     { path: 'room', label: 'nav.room', page: Room },
     { path: 'check-in', label: 'nav.check_in', page: CheckIn },
-    { path: 'expenses', label: 'nav.expenses', page: Expenses, group: true },
+    { path: 'cash-flow', label: 'nav.cash_flow', page: CashFlow, group: true },
+    { path: 'expenses', label: 'nav.expenses', page: Expenses },
     { path: 'pay', label: 'nav.pay', page: Pay },
     { path: 'accounts', label: 'nav.accounts', page: Accounts, group: true },
     { path: 'import', label: 'nav.import', page: Import },

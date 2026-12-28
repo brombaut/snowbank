@@ -31,7 +31,7 @@ All figures in the mocks are synthetic.
 | Headline figure: whole dollars with `$` (`figure-xl`) | `$414,461` |
 | Negatives and liabilities: parentheses **and** `debit` | `(262,410.33)` |
 | Positive change: leading `+` and `ice` | `+7,601.85` |
-| Spending compared: `less-spent` green for less, `debit` for more, always with the word | `351 less` |
+| Compared with before or the average: `less-spent` green for better, `debit` for worse (more spent, less invested), always with the word | `351 less` |
 | Projected: `pencil` + italic; unpublished estimate adds a dotted underline | *`14,380.00`* |
 | Nothing recorded: an em dash in `ink-3` | `—` |
 | Dates in inputs: ISO; in text: `1 Dec 2026` | `2026-12-01` |

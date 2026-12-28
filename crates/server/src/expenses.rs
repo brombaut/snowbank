@@ -9,6 +9,7 @@ use axum::response::Response;
 use chrono::NaiveDate;
 use engine::Cents;
 use engine::expenses::{Category, Expense};
+use crate::cashflow::parse_period;
 use engine::spending::{Period, Spending};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -378,12 +379,7 @@ pub(crate) async fn spending(State(s): State<AppState>, Query(q): Query<Spending
     };
     let period = match q.period.as_deref() {
         None => Period::Month(last.date),
-        Some("all") => Period::All,
-        Some(p) => match (NaiveDate::parse_from_str(&format!("{p}-01"), "%Y-%m-%d"), p.parse::<i32>()) {
-            (Ok(month), _) => Period::Month(month),
-            (_, Ok(year)) if (1900..=2200).contains(&year) => Period::Year(year),
-            _ => return Err(bad(format!("“{p}” is not a period; use a month (2026-11), a year (2026) or all."))),
-        },
+        Some(p) => parse_period(p)?,
     };
     let months = q.months.unwrap_or(12);
     if !(1..=1200).contains(&months) {

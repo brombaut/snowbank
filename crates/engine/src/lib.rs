@@ -1,5 +1,6 @@
 //! Pure calculations: facts in, results out. No I/O.
 
+pub mod cashflow;
 pub mod expenses;
 pub mod milestones;
 pub mod pace;

@@ -138,3 +138,9 @@ export const deletePay = (id: number) => call<void>('DELETE', `/api/pay/${id}`);
 export type Milestones = S['Milestones'];
 export type Stretch = S['Stretch'];
 export const getMilestones = () => call<Milestones | null>('GET', '/api/milestones');
+
+export type CashFlow = S['CashFlow'];
+export type Flow = S['Flow'];
+/** `period`: '2026-11' or '2026'; '' for the last month that is over. */
+export const getCashFlow = (period: string, months: number) =>
+  call<CashFlow | null>('GET', `/api/cash-flow?${new URLSearchParams({ ...(period && { period }), months: String(months) })}`);

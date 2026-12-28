@@ -2,6 +2,6 @@ html, body { height: 100%; margin: 0; }
 #app { height: 100%; }
 a.cfp-btn { text-decoration: none; }
 
-/* Spending compared with before or the average; the text says which. */
-.is-less { color: var(--less-spent); }
-.is-more { color: var(--debit); }
+/* Compared with before or the average: better in green, worse in red; the text says which. */
+.is-less, .is-good { color: var(--less-spent); }
+.is-more, .is-bad { color: var(--debit); }

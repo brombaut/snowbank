@@ -1,5 +1,6 @@
 //! JSON API and the embedded web UI.
 
+mod cashflow;
 mod expenses;
 mod import;
 mod pay;
@@ -56,6 +57,7 @@ pub fn app(store: Store) -> Router {
         .route("/api/expenses", get(expenses::list_expenses).post(expenses::add_expense))
         .route("/api/spending", get(expenses::spending))
         .route("/api/expenses/{id}", axum::routing::put(expenses::update_expense).delete(expenses::delete_expense))
+        .route("/api/cash-flow", get(cashflow::cash_flow))
         .route("/api/milestones", get(milestones))
         .route("/api/pay", get(pay::list_pay).post(pay::add_pay))
         .route("/api/pay/years", get(pay::pay_years))
@@ -72,7 +74,7 @@ pub fn app(store: Store) -> Router {
 #[derive(OpenApi)]
 #[openapi(
     info(title = "Snowbank API", description = "Local API of a Snowbank server. Amounts are integer cents; dates are YYYY-MM-DD."),
-    paths(list_accounts, add_account, update_account, list_check_ins, add_check_in, get_draft, put_draft, delete_draft, finish_draft, delete_check_in, list_imports, add_import, delete_import, net_worth, change, history, pace, get_pace_assumptions, put_pace_assumptions, get_profile, put_profile, list_loans, set_loan, export_json, export_csv, expenses::export_expenses, room, list_room_starts, add_room_start, delete_room_start, expenses::list_categories, expenses::add_category, expenses::update_category, expenses::rename_group, expenses::delete_category, expenses::list_expenses, expenses::add_expense, expenses::update_expense, expenses::delete_expense, expenses::spending, milestones, pay::list_pay, pay::pay_years, pay::pay_report, pay::add_pay, pay::update_pay, pay::delete_pay, pay::export_pay, status, set_data_folder)
+    paths(list_accounts, add_account, update_account, list_check_ins, add_check_in, get_draft, put_draft, delete_draft, finish_draft, delete_check_in, list_imports, add_import, delete_import, net_worth, change, history, pace, get_pace_assumptions, put_pace_assumptions, get_profile, put_profile, list_loans, set_loan, export_json, export_csv, expenses::export_expenses, room, list_room_starts, add_room_start, delete_room_start, expenses::list_categories, expenses::add_category, expenses::update_category, expenses::rename_group, expenses::delete_category, expenses::list_expenses, expenses::add_expense, expenses::update_expense, expenses::delete_expense, expenses::spending, milestones, cashflow::cash_flow, pay::list_pay, pay::pay_years, pay::pay_report, pay::add_pay, pay::update_pay, pay::delete_pay, pay::export_pay, status, set_data_folder)
 )]
 pub struct ApiDoc;
 

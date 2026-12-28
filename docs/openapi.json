@@ -179,6 +179,83 @@
         }
       }
     },
+    "/api/cash-flow": {
+      "get": {
+        "tags": [
+          "cashflow"
+        ],
+        "summary": "Take-home pay, spending, investment contributions and the savings rate\n(invested ÷ gross pay), compared with the month or year before and the\naverage month. Null when the period has no pay recorded.",
+        "operationId": "cash_flow",
+        "parameters": [
+          {
+            "name": "period",
+            "in": "query",
+            "description": "A month (2026-11) or a year (2026). Defaults to the last month that is over.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "months",
+            "in": "query",
+            "description": "How many months a month is shown among and averaged over, 1 to 1200. Defaults to 12.",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "as_of",
+            "in": "query",
+            "description": "Today, for a month not over yet. Defaults to the actual date.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/CashFlow"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/categories": {
       "get": {
         "tags": [
@@ -2337,6 +2414,101 @@
           }
         }
       },
+      "CashFlow": {
+        "type": "object",
+        "required": [
+          "from",
+          "to",
+          "partial",
+          "total",
+          "months",
+          "recorded_from",
+          "recorded_to"
+        ],
+        "properties": {
+          "average": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Flow"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "average_from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "The average month of `months`."
+          },
+          "average_to": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "from": {
+            "type": "string",
+            "format": "date",
+            "description": "The months the figures cover, up to the last one recorded."
+          },
+          "months": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FlowMonth"
+            },
+            "description": "The months on the chart, oldest first."
+          },
+          "partial": {
+            "type": "boolean"
+          },
+          "previous": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Flow"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "previous_from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "The month before, or the same months of the year before if all have pay\nrecorded."
+          },
+          "previous_to": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "recorded_from": {
+            "type": "string",
+            "format": "date",
+            "description": "The first and last months with pay recorded."
+          },
+          "recorded_to": {
+            "type": "string",
+            "format": "date"
+          },
+          "to": {
+            "type": "string",
+            "format": "date"
+          },
+          "total": {
+            "$ref": "#/components/schemas/Flow"
+          }
+        }
+      },
       "Category": {
         "type": "object",
         "description": "An expense category, in a group: Food → Groceries.",
@@ -3058,6 +3230,84 @@
           }
         }
       },
+      "Flow": {
+        "type": "object",
+        "description": "Over one month, over several, or an average month.",
+        "required": [
+          "gross",
+          "take_home",
+          "other",
+          "spent",
+          "left",
+          "invested",
+          "employer",
+          "by_kind"
+        ],
+        "properties": {
+          "by_kind": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/KindAmount"
+            },
+            "description": "Invested by type of account; types with nothing are left out."
+          },
+          "employer": {
+            "$ref": "#/components/schemas/Cents",
+            "description": "Of which, the employer's."
+          },
+          "gross": {
+            "$ref": "#/components/schemas/Cents",
+            "description": "Gross pay with taxable benefits."
+          },
+          "invested": {
+            "$ref": "#/components/schemas/Cents",
+            "description": "Contributions to investment accounts less withdrawals, the employer's\nincluded, as Net worth counts them."
+          },
+          "left": {
+            "$ref": "#/components/schemas/Cents",
+            "description": "Take-home and other income, less what was spent."
+          },
+          "other": {
+            "$ref": "#/components/schemas/Cents",
+            "description": "Income other than pay, such as a tax refund."
+          },
+          "rate": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Savings rate: invested as a percentage of gross, to one decimal; null\nwithout gross pay."
+          },
+          "spent": {
+            "$ref": "#/components/schemas/Cents"
+          },
+          "take_home": {
+            "$ref": "#/components/schemas/Cents"
+          }
+        }
+      },
+      "FlowMonth": {
+        "type": "object",
+        "required": [
+          "from",
+          "partial",
+          "flow"
+        ],
+        "properties": {
+          "flow": {
+            "$ref": "#/components/schemas/Flow"
+          },
+          "from": {
+            "type": "string",
+            "format": "date"
+          },
+          "partial": {
+            "type": "boolean",
+            "description": "True for the current month while it isn't over: left out of averages,\ncomparisons and a year's figures."
+          }
+        }
+      },
       "Frequency": {
         "type": "string",
         "enum": [
@@ -3390,6 +3640,21 @@
           "investments": {
             "$ref": "#/components/schemas/Cents",
             "description": "The accounts that track movements, less property."
+          }
+        }
+      },
+      "KindAmount": {
+        "type": "object",
+        "required": [
+          "kind",
+          "cents"
+        ],
+        "properties": {
+          "cents": {
+            "$ref": "#/components/schemas/Cents"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/AccountKind"
           }
         }
       },
