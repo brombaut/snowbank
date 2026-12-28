@@ -146,3 +146,73 @@ async fn contribution_room() {
     drop(app);
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[tokio::test]
+async fn past_years() {
+    let dir = temp_dir();
+    let app = server::app(Store::open(&dir.join("data"), &dir.join("backups")).unwrap());
+    let import = async |preview: bool, csv: &str| {
+        let req = Request::builder().method("POST").uri(format!("/api/imports?layout=room&name=room.csv&preview={preview}")).body(Body::from(csv.to_owned())).unwrap();
+        let res = app.clone().oneshot(req).await.unwrap();
+        let status = res.status();
+        (status, serde_json::from_slice::<Value>(&res.into_body().collect().await.unwrap().to_bytes()).unwrap())
+    };
+    let (_, a) = call(&app, "POST", "/api/accounts", Some(json!({"name": "TFSA", "kind": "tfsa"}))).await;
+    let tfsa = n(&a["id"]);
+    let file = "Account,Year,Total Room,Contributions,Unused Room\n\
+        TFSA,2023,16500.0,4000.0,12500.0\nTFSA,2024,19500.0,7000.0,12500.0\nTFSA,2025,22500.0,9500.0,13000.0\nTFSA,2026,21000.0,0.0,21000.0\n\
+        RRSP,2024,21000.0,9000.0,12000.0\nRRSP,2025,17500.0,2500.0,14000.0\nRRSP,2027,1.0,0.0,1.0\n";
+    let (s, r) = import(true, file).await;
+    assert_eq!((s, r["error"].as_str()), (StatusCode::BAD_REQUEST, Some("Row 2: enter your TFSA starting room on the Contribution room screen first.")));
+
+    call(&app, "POST", "/api/room-starts", Some(json!({"pool": "tfsa", "year": 2026, "room": 21_000_00}))).await;
+    call(&app, "POST", "/api/room-starts", Some(json!({"pool": "rrsp", "year": 2026, "room": 30_000_00}))).await;
+    // 3,000.00 taken out in 2024 and 1,000.00 in 2025; both recorded.
+    for (date, cents) in [("2024-06-30", 3_000_00), ("2025-06-30", 1_000_00)] {
+        check_in(&app, false, date, json!([{"account_id": tfsa, "cents": 20_000_00}]), json!([{"account_id": tfsa, "kind": "withdrawal", "cents": cents}])).await;
+    }
+    let get = async || call(&app, "GET", "/api/room?as_of=2026-12-31", None).await.1;
+    let before = get().await;
+
+    // A preview saves nothing. The start year and later are left out, and the
+    // RRSP's 2025 unused room, which should be 15,000.00, is pointed out.
+    let (s, r) = import(true, file).await;
+    assert_eq!((s, r["room"]["years"].as_array().unwrap().len()), (StatusCode::OK, 5), "{r}");
+    assert_eq!(r["room"]["notes"], json!([
+        "Row 7: RRSP 2025’s unused room isn’t its total room less contributions. Snowbank uses the difference.",
+        "Left out, as Snowbank has them already or works them out: TFSA 2026, RRSP 2027."]));
+    assert_eq!(get().await, before);
+
+    let (s, r) = import(false, file).await;
+    assert_eq!(s, StatusCode::CREATED);
+    let room = get().await;
+    let years = |pool: &str| room[pool]["years"].as_array().unwrap().iter()
+        .map(|y| ["year", "carried_in", "restored", "room", "contributions", "withdrawals", "left"].map(|k| n(&y[k])).to_vec()).collect::<Vec<_>>();
+    // TFSA: 2024 is 12,500.00 left + 7,000.00 limit. 2025 is 12,500.00 + 7,000.00
+    // + 3,000.00 back. 2026 is 13,000.00 + 7,000.00 + 1,000.00 back.
+    assert_eq!(years("tfsa"), vec![
+        vec![2023, 10_000_00, 0, 16_500_00, 4_000_00, 0, 12_500_00],
+        vec![2024, 12_500_00, 0, 19_500_00, 7_000_00, 3_000_00, 12_500_00],
+        vec![2025, 12_500_00, 3_000_00, 22_500_00, 9_500_00, 1_000_00, 13_000_00],
+        vec![2026, 13_000_00, 1_000_00, 21_000_00, 0, 0, 21_000_00],
+    ]);
+    // RRSP: 12,000.00 left + 5,500.00 new in 2025; 15,000.00 left + 15,000.00 new in 2026.
+    let new: Vec<_> = room["rrsp"]["years"].as_array().unwrap().iter().map(|y| (n(&y["year"]), n(&y["carried_in"]), n(&y["limit"]["cents"]), n(&y["left"]))).collect();
+    assert_eq!(new, vec![(2024, 21_000_00, 0, 12_000_00), (2025, 12_000_00, 5_500_00, 15_000_00), (2026, 15_000_00, 15_000_00, 30_000_00)]);
+    // Today's room is the same as before.
+    for k in ["room", "contributions", "available", "next", "lines"] {
+        assert_eq!((&room["tfsa"][k], &room["rrsp"][k]), (&before["tfsa"][k], &before["rrsp"][k]), "{k}");
+    }
+
+    // The same file again adds nothing; undoing takes the years away.
+    assert_eq!(import(false, file).await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(call(&app, "GET", "/api/imports", None).await.1[0]["room_years"], 5);
+    call(&app, "DELETE", &format!("/api/imports/{}", n(&r["id"])), None).await;
+    assert_eq!(get().await, before);
+
+    // A newer starting point keeps the years worked out from the older one.
+    call(&app, "POST", "/api/room-starts", Some(json!({"pool": "tfsa", "year": 2027, "room": 28_500_00}))).await;
+    let (_, room) = call(&app, "GET", "/api/room?as_of=2027-01-31", None).await;
+    let y: Vec<_> = room["tfsa"]["years"].as_array().unwrap().iter().map(|y| (n(&y["year"]), n(&y["carried_in"]), n(&y["left"]))).collect();
+    assert_eq!(y, vec![(2026, 14_000_00, 21_000_00), (2027, 21_000_00, 28_500_00)]);
+}

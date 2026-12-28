@@ -28,7 +28,7 @@ worth, change, savings, room, payoff dates) is calculated from it on
 request. The schema is a documented contract: the migrations in
 [`crates/storage/migrations/`](../crates/storage/migrations/) create it,
 with a comment on every table and column. Its format version is SQLite's
-`user_version` (currently 18).
+`user_version` (currently 19).
 
 | Table | One row per |
 |---|---|

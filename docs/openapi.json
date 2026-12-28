@@ -1470,13 +1470,13 @@
       },
       "post": {
         "tags": [],
-        "summary": "Imports history from a CSV file (the request body), in the wide, long,\nexpenses or pay layout. The accounts must exist already; the expenses layout\nadds the categories it needs. With `preview=true`, checks the\nfile and returns the result without saving.",
+        "summary": "Imports history from a CSV file (the request body), in the wide, long,\nexpenses, pay or room layout. The accounts must exist already; the expenses layout\nadds the categories it needs. With `preview=true`, checks the\nfile and returns the result without saving.",
         "operationId": "add_import",
         "parameters": [
           {
             "name": "layout",
             "in": "query",
-            "description": "\"wide\", \"long\", \"expenses\" or \"pay\" (see docs/IMPORT.md).",
+            "description": "\"wide\", \"long\", \"expenses\", \"pay\" or \"room\" (see docs/IMPORT.md).",
             "required": true,
             "schema": {
               "type": "string"
@@ -1550,7 +1550,7 @@
     "/api/imports/{id}": {
       "delete": {
         "tags": [],
-        "summary": "Undoes an import: deletes the check-ins, expenses or pay it created, and the\ncategories it added that no other expense uses.",
+        "summary": "Undoes an import: deletes the check-ins, expenses, pay or room years it created, and the\ncategories it added that no other expense uses.",
         "operationId": "delete_import",
         "parameters": [
           {
@@ -2143,7 +2143,7 @@
       "get": {
         "tags": [],
         "summary": "Contribution room for each pool with a starting point, as statements that add up.",
-        "operationId": "room",
+        "operationId": "room_report",
         "parameters": [
           {
             "name": "as_of",
@@ -3461,6 +3461,7 @@
           "check_ins",
           "imports",
           "room_starts",
+          "room_years",
           "loans",
           "pace_assumptions",
           "categories",
@@ -3538,6 +3539,12 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/RoomStart"
+            }
+          },
+          "room_years": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RoomYear"
             }
           }
         }
@@ -3974,7 +3981,8 @@
           "layout",
           "check_ins",
           "expenses",
-          "pay"
+          "pay",
+          "room_years"
         ],
         "properties": {
           "check_ins": {
@@ -3997,7 +4005,7 @@
           },
           "layout": {
             "type": "string",
-            "description": "\"wide\", \"long\", \"expenses\" or \"pay\" (see docs/IMPORT.md)."
+            "description": "\"wide\", \"long\", \"expenses\", \"pay\" or \"room\" (see docs/IMPORT.md)."
           },
           "name": {
             "type": "string",
@@ -4007,6 +4015,11 @@
             "type": "integer",
             "format": "int64",
             "description": "Number of pay records it created."
+          },
+          "room_years": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Number of past years of room it created."
           }
         }
       },
@@ -4077,6 +4090,17 @@
               }
             ]
           },
+          "room": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RoomImport",
+                "description": "For the room layout; null otherwise."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "saved": {
             "type": "boolean"
           },
@@ -4122,9 +4146,17 @@
         "type": "object",
         "required": [
           "date",
-          "investments"
+          "investments",
+          "accounts"
         ],
         "properties": {
+          "accounts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AccountPoint"
+            },
+            "description": "The same, for each of those accounts."
+          },
           "date": {
             "type": "string",
             "format": "date"
@@ -5114,6 +5146,30 @@
           }
         }
       },
+      "RoomImport": {
+        "type": "object",
+        "description": "What a room import holds.",
+        "required": [
+          "years",
+          "notes"
+        ],
+        "properties": {
+          "notes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Things to look at; they don't stop the import."
+          },
+          "years": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RoomYear"
+            },
+            "description": "The years to add, in file order."
+          }
+        }
+      },
       "RoomReport": {
         "type": "object",
         "required": [
@@ -5258,6 +5314,33 @@
           "cushion",
           "over"
         ]
+      },
+      "RoomYear": {
+        "type": "object",
+        "description": "A pool's room in a year before its starting point, from the user's own\nrecords. Shown as history; today's room never uses it.",
+        "required": [
+          "pool",
+          "year",
+          "room",
+          "contributions"
+        ],
+        "properties": {
+          "contributions": {
+            "$ref": "#/components/schemas/Cents",
+            "description": "Counted against that room."
+          },
+          "pool": {
+            "$ref": "#/components/schemas/Pool"
+          },
+          "room": {
+            "$ref": "#/components/schemas/Cents",
+            "description": "For the whole year, before its contributions."
+          },
+          "year": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
       },
       "RowFlag": {
         "type": "string",
@@ -5581,7 +5664,7 @@
             "items": {
               "$ref": "#/components/schemas/YearRow"
             },
-            "description": "Year by year from the start."
+            "description": "Year by year up to `year`, oldest first: the years before the starting\npoint that are known, then those worked out from it."
           }
         }
       },

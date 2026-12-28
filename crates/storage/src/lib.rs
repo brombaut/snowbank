@@ -8,7 +8,7 @@ use chrono::NaiveDate;
 use engine::loans::{Compounding, Frequency, LoanDetails};
 use engine::pace::{AssetMix, SavedAssumptions};
 use rust_decimal::Decimal;
-use engine::room::{Pool, RoomStart};
+use engine::room::{Pool, RoomStart, RoomYear};
 use engine::{Account, AccountBalance, AccountColour, AccountKind, Cents, CheckIn, EarnedIncome, ImportBatch, Movement, MovementKind, NewCheckIn, Profile};
 use rusqlite::{Connection, params};
 use std::fs::{self, File};
@@ -44,6 +44,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0016_pay.sql"),
     include_str!("../migrations/0017_bills.sql"),
     include_str!("../migrations/0018_one_off.sql"),
+    include_str!("../migrations/0019_room_years.sql"),
 ];
 
 pub struct Store {
@@ -183,16 +184,17 @@ impl Store {
             "SELECT id, imported_at, name, layout,
                     (SELECT count(*) FROM check_ins WHERE import_batch_id = b.id),
                     (SELECT count(*) FROM expenses WHERE import_batch_id = b.id),
-                    (SELECT count(*) FROM pay WHERE import_batch_id = b.id)
+                    (SELECT count(*) FROM pay WHERE import_batch_id = b.id),
+                    (SELECT count(*) FROM room_years WHERE import_batch_id = b.id)
              FROM import_batches b ORDER BY id DESC",
         )?;
         stmt.query_map([], |r| {
-            Ok(ImportBatch { id: r.get(0)?, imported_at: r.get(1)?, name: r.get(2)?, layout: r.get(3)?, check_ins: r.get(4)?, expenses: r.get(5)?, pay: r.get(6)? })
+            Ok(ImportBatch { id: r.get(0)?, imported_at: r.get(1)?, name: r.get(2)?, layout: r.get(3)?, check_ins: r.get(4)?, expenses: r.get(5)?, pay: r.get(6)?, room_years: r.get(7)? })
         })?
         .collect()
     }
 
-    /// Undoes an import: deletes its check-ins, expenses or pay, the categories it
+    /// Undoes an import: deletes its check-ins, expenses, pay or room years, the categories it
     /// added that no other expense or bill uses, and the batch. Returns false if there
     /// is no such import.
     pub fn delete_import(&mut self, id: i64) -> Result<bool> {
@@ -203,6 +205,7 @@ impl Store {
         tx.execute(&format!("DELETE FROM balances WHERE check_in_id IN ({owned})"), [id])?;
         tx.execute("DELETE FROM check_ins WHERE import_batch_id = ?1", [id])?;
         tx.execute("DELETE FROM pay WHERE import_batch_id = ?1", [id])?;
+        tx.execute("DELETE FROM room_years WHERE import_batch_id = ?1", [id])?;
         tx.execute("DELETE FROM expenses WHERE import_batch_id = ?1", [id])?;
         tx.execute("DELETE FROM categories WHERE import_batch_id = ?1 AND id NOT IN (SELECT category_id FROM expenses UNION SELECT category_id FROM bills)", [id])?;
         tx.execute("UPDATE categories SET import_batch_id = NULL WHERE import_batch_id = ?1", [id])?;
@@ -308,6 +311,31 @@ impl Store {
             ],
         )?;
         Ok(self.conn.last_insert_rowid())
+    }
+
+    /// Room in years before the starting points, oldest first.
+    pub fn room_years(&self) -> Result<Vec<RoomYear>> {
+        let mut stmt = self.conn.prepare("SELECT pool, year, room_cents, contributions_cents FROM room_years ORDER BY year, pool")?;
+        stmt.query_map([], |r| {
+            let pool: String = r.get(0)?;
+            Ok(RoomYear { pool: Pool::parse(&pool).expect("unknown pool in database"), year: r.get(1)?, room: Cents(r.get(2)?), contributions: Cents(r.get(3)?) })
+        })?
+        .collect()
+    }
+
+    /// Saves a room import as one batch. Returns the batch id.
+    pub fn add_room_import(&mut self, name: &str, years: &[RoomYear]) -> Result<i64> {
+        self.daily_backup()?;
+        let tx = self.conn.transaction()?;
+        let batch = insert_batch(&tx, name, "room")?;
+        for y in years {
+            tx.execute(
+                "INSERT INTO room_years (pool, year, room_cents, contributions_cents, import_batch_id) VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![y.pool.as_str(), y.year, y.room.0, y.contributions.0, batch],
+            )?;
+        }
+        tx.commit()?;
+        Ok(batch)
     }
 
     pub fn delete_room_start(&self, id: i64) -> Result<bool> {

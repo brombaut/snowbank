@@ -1,7 +1,7 @@
 //! Round amounts invested, looking back: when each was reached and what it took.
 
 use crate::Cents;
-use crate::pace::ProjectionPoint;
+use crate::pace::{AccountPoint, ProjectionPoint};
 use chrono::NaiveDate;
 use serde::Serialize;
 use utoipa::ToSchema;
@@ -35,6 +35,8 @@ pub struct InvestedPoint {
     pub date: NaiveDate,
     /// The accounts that track movements, less property.
     pub investments: Cents,
+    /// The same, for each of those accounts.
+    pub accounts: Vec<AccountPoint>,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -89,7 +91,7 @@ pub fn milestones(points: &[ProjectionPoint]) -> Option<Milestones> {
         }
     }
     Some(Milestones {
-        points: points.iter().map(|p| InvestedPoint { date: p.date, investments: p.investments }).collect(),
+        points: points.iter().map(|p| InvestedPoint { date: p.date, investments: p.investments, accounts: p.accounts.clone() }).collect(),
         reached,
         since: stretch(from, points.last()?),
     })

@@ -1,9 +1,10 @@
-//! History import: the wide, long, expenses and pay CSV layouts documented in docs/IMPORT.md.
+//! History import: the wide, long, expenses, pay and room CSV layouts documented in docs/IMPORT.md.
 
 use crate::expenses::same;
 use chrono::NaiveDate;
 use engine::expenses::{Category, Expense};
 use engine::pay::{Pay, PayKind};
+use engine::room::{Pool, RoomYear};
 use engine::{Account, AccountBalance, Cents, Movement, MovementKind, NewCheckIn};
 use std::collections::{BTreeMap, HashMap};
 
@@ -369,6 +370,32 @@ pub fn pay(text: &str) -> Result<Vec<(usize, Pay)>, String> {
         };
         let take_home = if take_home.is_empty() { engine::pay::take_home(gross, pre_tax, taxes, post_tax) } else { amount(take_home)? };
         out.push((row, Pay { id: 0, date, source: source.to_owned(), kind, gross, taxable_benefits: or_zero(benefits)?, pre_tax, taxes, post_tax, take_home }));
+    }
+    Ok(out)
+}
+
+/// Room: one year of one plan per row, with columns `account` (TFSA, RRSP or
+/// FHSA), `year`, `total room`, `contributions` and optional `unused room`.
+/// Each comes with its file row and the unused room given, in file order.
+pub fn room(text: &str) -> Result<Vec<(usize, RoomYear, Option<Cents>)>, String> {
+    let text = text.trim_start_matches('\u{feff}');
+    let mut rdr = reader(text);
+    let names = ["account", "year", "total room", "contributions", "unused room"];
+    let at = columns(&mut rdr, names, &["account", "year", "total room", "contributions"])?;
+    let mut lines = Lines::new(text);
+    let mut out: Vec<(usize, RoomYear, Option<Cents>)> = vec![];
+    for record in rdr.records() {
+        let record = record.map_err(|e| e.to_string())?;
+        let row = lines.row(&record);
+        let [account, year, room, contributions, unused] = at.map(|i| i.and_then(|i| record.get(i)).unwrap_or(""));
+        let pool = Pool::parse(&account.to_lowercase()).ok_or_else(|| format!("Row {row}: “{account}” is not TFSA, RRSP or FHSA."))?;
+        let year = year.parse::<i32>().ok().filter(|y| (1957..=2200).contains(y)).ok_or_else(|| format!("Row {row}: “{year}” is not a year."))?;
+        let amount = |s: &str| parse_amount(s).ok_or_else(|| format!("Row {row}: “{s}” is not an amount."));
+        if out.iter().any(|(_, y, _)| (y.pool, y.year) == (pool, year)) {
+            return Err(format!("Row {row}: {} {year} appears twice; each year of an account is one row.", account.to_uppercase()));
+        }
+        let unused = if unused.is_empty() { None } else { Some(amount(unused)?) };
+        out.push((row, RoomYear { pool, year, room: amount(room)?, contributions: amount(contributions)? }, unused));
     }
     Ok(out)
 }

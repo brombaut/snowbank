@@ -17,6 +17,7 @@
     long: 'date,account,record,amount,counterpart',
     expenses: 'date,amount,group,category,note,type,account',
     pay: 'date,source,gross,taxable_benefits,pre_tax,taxes,post_tax,take_home,type',
+    room: 'account,year,total room,contributions,unused room',
   };
 
   async function choose(e: Event) {
@@ -43,6 +44,8 @@
         ? t('import.done_expenses', { name, count: r.expenses.count })
         : r.pay
           ? t('import.done_pay', { name, count: r.pay.count })
+          : r.room
+            ? t('import.done_room', { name, count: r.room.years.length })
           : t('import.done', { name, check_ins: r.check_ins });
       [file, preview] = [null, null];
     });
@@ -53,7 +56,9 @@
       ? t('import.expense_count', { count: i.expenses })
       : i.layout === 'pay'
         ? t('import.pay_count', { count: i.pay })
-        : t('import.check_ins', { count: i.check_ins });
+        : i.layout === 'room'
+          ? t('import.room_count', { count: i.room_years })
+          : t('import.check_ins', { count: i.check_ins });
 </script>
 
 <header class="cfp-pagehead">
@@ -66,7 +71,7 @@
   <div class="cfp-pad form">
     <fieldset class="cfp-field">
       <legend class="cfp-label">{t('import.layout')}</legend>
-      {#each ['wide', 'long', 'expenses', 'pay'] as const as l (l)}
+      {#each ['wide', 'long', 'expenses', 'pay', 'room'] as const as l (l)}
         <label class="choice">
           <input type="radio" name="layout" value={l} bind:group={layout} onchange={() => (preview = null)} />
           <span>{t(`import.${l}`)}</span>
@@ -181,6 +186,22 @@
         </div>
       </div>
     {/if}
+  {:else if preview?.room}
+    {#if preview.room.notes.length}
+      <div class="cfp-pad notes">
+        {#each preview.room.notes as n (n)}<div class="cfp-note caution" role="status"><Tri /><p>{n}</p></div>{/each}
+      </div>
+    {/if}
+    <div class="part scroll">
+      <table class="cfp-sheet">
+        <thead><tr class="hdr"><th>{t('col.account')}</th><th>{t('room.form.year')}</th><th class="r">{t('room.row.room')}</th><th class="r">{t('room.row.contributions')}</th><th class="r">{t('room.row.left')}</th></tr></thead>
+        <tbody>
+          {#each preview.room.years as y (`${y.pool} ${y.year}`)}
+            <tr><td>{y.pool.toUpperCase()}</td><td class="cfp-num">{y.year}</td><td class="r"><Amount cents={y.room} /></td><td class="r"><Amount cents={y.contributions} /></td><td class="r"><Amount cents={y.room - y.contributions} /></td></tr>
+          {/each}
+        </tbody>
+      </table>
+    </div>
   {:else if preview}
     <div class="cfp-pad notes">
       <p>

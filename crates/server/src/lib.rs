@@ -5,6 +5,7 @@ mod cashflow;
 mod expenses;
 mod import;
 mod pay;
+mod room;
 pub mod settings;
 
 use axum::extract::rejection::JsonRejection;
@@ -16,7 +17,7 @@ use axum::{Json, Router};
 use chrono::{Datelike, NaiveDate};
 use engine::expenses::{Category, Expense};
 use engine::pace::SavedAssumptions;
-use engine::room::{Pool, RoomReport, RoomStart, RoomState};
+use engine::room::{Pool, RoomReport, RoomStart, RoomState, RoomYear};
 use engine::{Account, AccountBalance, AccountColour, AccountKind, Cents, ChangeReport, CheckIn, Flag, FlagCode, HistoryPoint, ImportBatch, Movement, NetWorth, Profile};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -49,7 +50,7 @@ pub fn app(store: Store) -> Router {
         .route("/api/export/pay.csv", get(pay::export_pay))
         .route("/api/export/expenses.csv", get(expenses::export_expenses))
         .route("/api/accounts/{id}/loan", axum::routing::put(set_loan))
-        .route("/api/room", get(room))
+        .route("/api/room", get(room_report))
         .route("/api/room-starts", get(list_room_starts).post(add_room_start))
         .route("/api/room-starts/{id}", delete(delete_room_start))
         .route("/api/categories", get(expenses::list_categories).post(expenses::add_category))
@@ -80,7 +81,7 @@ pub fn app(store: Store) -> Router {
 #[derive(OpenApi)]
 #[openapi(
     info(title = "Snowbank API", description = "Local API of a Snowbank server. Amounts are integer cents; dates are YYYY-MM-DD."),
-    paths(list_accounts, add_account, update_account, list_check_ins, add_check_in, get_draft, put_draft, delete_draft, finish_draft, delete_check_in, list_imports, add_import, delete_import, net_worth, change, history, pace, get_pace_assumptions, put_pace_assumptions, get_profile, put_profile, list_loans, set_loan, export_json, export_csv, expenses::export_expenses, room, list_room_starts, add_room_start, delete_room_start, expenses::list_categories, expenses::add_category, expenses::update_category, expenses::rename_group, expenses::delete_category, expenses::list_expenses, expenses::add_expense, expenses::update_expense, expenses::delete_expense, expenses::mark_one_off, expenses::spending, bills::list_bills, bills::add_bill, bills::update_bill, bills::delete_bill, bills::fill_bills, bills::confirm_expense, milestones, cashflow::cash_flow, pay::list_pay, pay::pay_years, pay::pay_report, pay::add_pay, pay::update_pay, pay::delete_pay, pay::export_pay, status, set_data_folder)
+    paths(list_accounts, add_account, update_account, list_check_ins, add_check_in, get_draft, put_draft, delete_draft, finish_draft, delete_check_in, list_imports, add_import, delete_import, net_worth, change, history, pace, get_pace_assumptions, put_pace_assumptions, get_profile, put_profile, list_loans, set_loan, export_json, export_csv, expenses::export_expenses, room_report, list_room_starts, add_room_start, delete_room_start, expenses::list_categories, expenses::add_category, expenses::update_category, expenses::rename_group, expenses::delete_category, expenses::list_expenses, expenses::add_expense, expenses::update_expense, expenses::delete_expense, expenses::mark_one_off, expenses::spending, bills::list_bills, bills::add_bill, bills::update_bill, bills::delete_bill, bills::fill_bills, bills::confirm_expense, milestones, cashflow::cash_flow, pay::list_pay, pay::pay_years, pay::pay_report, pay::add_pay, pay::update_pay, pay::delete_pay, pay::export_pay, status, set_data_folder)
 )]
 pub struct ApiDoc;
 
@@ -536,7 +537,7 @@ async fn finish_draft(State(s): State<AppState>, Query(q): Query<PreviewQuery>) 
 
 #[derive(Deserialize, IntoParams)]
 struct ImportQuery {
-    /// "wide", "long", "expenses" or "pay" (see docs/IMPORT.md).
+    /// "wide", "long", "expenses", "pay" or "room" (see docs/IMPORT.md).
     layout: String,
     /// The file name, to recognise the import later.
     name: Option<String>,
@@ -562,10 +563,12 @@ struct ImportResult {
     expenses: Option<expenses::ExpenseImport>,
     /// For the pay layout; null otherwise.
     pay: Option<pay::PayImport>,
+    /// For the room layout; null otherwise.
+    room: Option<room::RoomImport>,
 }
 
 /// Imports history from a CSV file (the request body), in the wide, long,
-/// expenses or pay layout. The accounts must exist already; the expenses layout
+/// expenses, pay or room layout. The accounts must exist already; the expenses layout
 /// adds the categories it needs. With `preview=true`, checks the
 /// file and returns the result without saving.
 #[utoipa::path(post, path = "/api/imports", params(ImportQuery),
@@ -583,11 +586,14 @@ async fn add_import(State(s): State<AppState>, Query(q): Query<ImportQuery>, tex
     if q.layout == "pay" {
         return pay::import_pay(&mut store, &text, q);
     }
+    if q.layout == "room" {
+        return room::import_room(&mut store, &text, q);
+    }
     let accounts = store.accounts()?;
     let parsed = match q.layout.as_str() {
         "wide" => import::wide(&text, &accounts),
         "long" => import::long(&text, &accounts),
-        other => Err(format!("“{other}” is not a layout; use wide, long, expenses or pay.")),
+        other => Err(format!("“{other}” is not a layout; use wide, long, expenses, pay or room.")),
     }
     .map_err(bad)?;
     if parsed.is_empty() {
@@ -623,6 +629,7 @@ async fn add_import(State(s): State<AppState>, Query(q): Query<ImportQuery>, tex
         flags,
         expenses: None,
         pay: None,
+        room: None,
     };
     if q.preview {
         return Ok((StatusCode::OK, Json(res)));
@@ -639,7 +646,7 @@ async fn list_imports(State(s): State<AppState>) -> ApiResult<Json<Vec<ImportBat
     Ok(Json(s.lock().unwrap().imports()?))
 }
 
-/// Undoes an import: deletes the check-ins, expenses or pay it created, and the
+/// Undoes an import: deletes the check-ins, expenses, pay or room years it created, and the
 /// categories it added that no other expense uses.
 #[utoipa::path(delete, path = "/api/imports/{id}", responses(
     (status = 204, description = "Undone"),
@@ -817,7 +824,7 @@ async fn pace(State(s): State<AppState>, Query(q): Query<PaceQuery>) -> ApiResul
     };
     let past = investments_past(&accounts, &check_ins, today);
     let mut p = engine::pace::pace(&history, last_check_in, &now, past, &o);
-    let room = engine::room::room(&accounts, &check_ins, &store.room_starts()?, &store.profile()?, today);
+    let room = engine::room::room(&accounts, &check_ins, &store.room_starts()?, &store.room_years()?, &store.profile()?, today);
     p.runway = engine::room::runway(&room, p.assumptions.monthly_savings);
     Ok(Json(p))
 }
@@ -884,9 +891,9 @@ struct RoomEffect {
 /// and over-contribution flags for pools pushed past the limit (zero, or the
 /// $2,000 allowance for the RRSP).
 fn room_effects(store: &storage::Store, accounts: &[Account], before: &[CheckIn], after: &[CheckIn], date: NaiveDate) -> ApiResult<(Vec<Flag>, Vec<RoomEffect>)> {
-    let (starts, profile) = (store.room_starts()?, store.profile()?);
-    let b = engine::room::room(accounts, before, &starts, &profile, date);
-    let a = engine::room::room(accounts, after, &starts, &profile, date);
+    let (starts, past, profile) = (store.room_starts()?, store.room_years()?, store.profile()?);
+    let b = engine::room::room(accounts, before, &starts, &past, &profile, date);
+    let a = engine::room::room(accounts, after, &starts, &past, &profile, date);
     let pairs = [(Pool::Tfsa, &b.tfsa, &a.tfsa), (Pool::Rrsp, &b.rrsp, &a.rrsp), (Pool::Fhsa, &b.fhsa, &a.fhsa)];
     let mut flags = vec![];
     let mut effects = vec![];
@@ -936,6 +943,7 @@ struct Export {
     check_ins: Vec<CheckIn>,
     imports: Vec<ImportBatch>,
     room_starts: Vec<RoomStart>,
+    room_years: Vec<RoomYear>,
     loans: Vec<LoanEntry>,
     pace_assumptions: SavedAssumptions,
     categories: Vec<Category>,
@@ -969,6 +977,7 @@ async fn export_json(State(s): State<AppState>) -> ApiResult<Response> {
         check_ins: store.check_ins()?,
         imports: store.imports()?,
         room_starts: store.room_starts()?,
+        room_years: store.room_years()?,
         loans: store.loans()?.into_iter().map(|(account_id, details)| LoanEntry { account_id, details }).collect(),
         pace_assumptions: store.pace_assumptions()?,
         categories: store.categories()?,
@@ -1100,11 +1109,11 @@ async fn put_profile(State(s): State<AppState>, body: Result<Json<Profile>, Json
 
 /// Contribution room for each pool with a starting point, as statements that add up.
 #[utoipa::path(get, path = "/api/room", params(AsOf), responses((status = 200, body = RoomReport)))]
-async fn room(State(s): State<AppState>, Query(q): Query<AsOf>) -> ApiResult<Json<RoomReport>> {
+async fn room_report(State(s): State<AppState>, Query(q): Query<AsOf>) -> ApiResult<Json<RoomReport>> {
     let as_of = q.as_of.unwrap_or_else(|| chrono::Local::now().date_naive());
     let store = s.lock().unwrap();
     let profile = store.profile()?;
-    Ok(Json(engine::room::room(&store.accounts()?, &store.check_ins()?, &store.room_starts()?, &profile, as_of)))
+    Ok(Json(engine::room::room(&store.accounts()?, &store.check_ins()?, &store.room_starts()?, &store.room_years()?, &profile, as_of)))
 }
 
 /// Room starting points, oldest first.
@@ -1144,7 +1153,7 @@ async fn add_room_start(State(s): State<AppState>, body: Result<Json<RoomStart>,
     let (accounts, check_ins, starts, profile) = (store.accounts()?, store.check_ins()?, store.room_starts()?, store.profile()?);
     // What the current projection says for the same figure, to show the difference.
     let jan1 = NaiveDate::from_ymd_opt(start.year, 1, 1).expect("valid");
-    let before = engine::room::room(&accounts, &check_ins, &starts, &profile, jan1);
+    let before = engine::room::room(&accounts, &check_ins, &starts, &[], &profile, jan1);
     let projected = match start.pool {
         Pool::Tfsa => before.tfsa.and_then(|t| t.years.iter().find(|y| y.year == start.year).map(|y| y.room)),
         Pool::Fhsa => before.fhsa.and_then(|t| t.years.iter().find(|y| y.year == start.year).map(|y| y.room)),

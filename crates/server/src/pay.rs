@@ -187,6 +187,7 @@ pub(crate) fn import_pay(store: &mut Store, text: &str, q: ImportQuery) -> ApiRe
         flags: vec![],
         expenses: None,
         pay: Some(PayImport { count: pay.len(), years: engine::pay::by_year(&pay), rows }),
+        room: None,
     };
     if q.preview {
         return Ok((StatusCode::OK, Json(res)));

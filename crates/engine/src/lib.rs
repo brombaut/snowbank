@@ -356,7 +356,7 @@ pub struct ImportBatch {
     pub imported_at: String,
     /// The file name, as given.
     pub name: String,
-    /// "wide", "long", "expenses" or "pay" (see docs/IMPORT.md).
+    /// "wide", "long", "expenses", "pay" or "room" (see docs/IMPORT.md).
     pub layout: String,
     /// Number of check-ins it created.
     pub check_ins: i64,
@@ -364,6 +364,8 @@ pub struct ImportBatch {
     pub expenses: i64,
     /// Number of pay records it created.
     pub pay: i64,
+    /// Number of past years of room it created.
+    pub room_years: i64,
 }
 
 /// A check-in not yet saved: what an import produces.

@@ -1,15 +1,12 @@
 <script lang="ts">
   import { fillBills, getCashFlow, kinds, type CashFlow, type Flow } from '../api';
   import { data } from '../data.svelte';
-  import { formatAxis, formatHeadline, formatMonthYear, formatSpan, t, type Key } from '../i18n';
+  import { formatAxis, formatHeadline, formatMonthYear, formatSpan, t } from '../i18n';
   import Amount from '../lib/Amount.svelte';
   import FlowChart from '../lib/FlowChart.svelte';
 
-  /** '2026-11' or '2026'; '' until the first answer names the last month that is over. */
+  /** '2026-11' (shown among the last 12 months), '2026' or 'all'; '' until the first answer names the last month that is over. */
   let period = $state('');
-  /** How many months the charts show; all is more than anyone has. */
-  const ALL = 1200;
-  let count = $state(12);
   let loaded = $state(false);
   let r = $state.raw<CashFlow | null>(null);
 
@@ -18,8 +15,8 @@
 
   $effect(() => {
     let current = true;
-    const [p, n] = [period, count];
-    filled.then(() => getCashFlow(p, n)).then(
+    const p = period;
+    filled.then(() => getCashFlow(p, 12)).then(
       (x) => {
         if (!current) return;
         [r, loaded] = [x, true];
@@ -43,16 +40,6 @@
     }
     return [...out];
   });
-  const recorded = $derived(years.reduce((a, [, list]) => a + list.length, 0));
-  const ranges = $derived<(readonly [number, Key])[]>(
-    recorded <= 12
-      ? []
-      : [
-          ...([[12, 'chart.range_1y'], [24, 'chart.range_2y'], [36, 'chart.range_3y'], [60, 'chart.range_5y']] as const).filter(([n]) => n < recorded),
-          [ALL, 'chart.range_all'] as const,
-        ],
-  );
-
   const dollars = (cents: number) => (cents < 0 ? '-' : '') + formatHeadline(cents);
   const percent = (v: number | null | undefined) => (v == null ? '—' : `${v.toFixed(1)}%`);
   const points = (v: number) => t('pay.points', { n: v.toFixed(1) });
@@ -85,14 +72,6 @@
     <h1 class="cfp-display">{t('flow.title')}</h1>
   </div>
   {#if years.length}
-    <div class="tools">
-      {#if month && ranges.length}
-        <div class="ranges">
-          {#each ranges as [n, name] (n)}
-            <button class="cfp-btn" class:on={count === n} type="button" aria-pressed={count === n} onclick={() => (count = n)}>{t(name)}</button>
-          {/each}
-        </div>
-      {/if}
       <select class="cfp-input" aria-label={t('expenses.period')} bind:value={period}>
         {#each years as [year, list] (year)}
           <optgroup label={year}>
@@ -100,8 +79,8 @@
             {#each list as m (m)}<option value={m}>{formatMonthYear(`${m}-01`)}</option>{/each}
           </optgroup>
         {/each}
+        <option value="all">{t('expenses.all_dates')}</option>
       </select>
-    </div>
   {/if}
 </header>
 
@@ -205,10 +184,6 @@
 <style>
   .sheet { overflow: hidden; }
   .scroll { overflow-x: auto; }
-  .tools { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }
-  .ranges { display: flex; }
-  .ranges .cfp-btn + .cfp-btn { border-left: 0; }
-  .ranges .on { background: var(--ice-tint); color: var(--ice); }
   .legend { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-6); margin: 0; padding: 0; list-style: none; }
   .legend li { display: flex; align-items: center; gap: var(--space-2); }
   .line { width: 16px; height: 3px; }

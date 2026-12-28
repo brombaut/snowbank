@@ -81,7 +81,7 @@ export const getLoans = () => call<Payoff[]>('GET', '/api/loans');
 export const setLoan = (id: number, body: LoanDetails) => call<LoanDetails>('PUT', `/api/accounts/${id}/loan`, body);
 export const setDataFolder = (path: string) => call<Status>('PUT', '/api/data-folder', { path });
 export const getImports = () => call<ImportBatch[]>('GET', '/api/imports');
-export type Layout = 'wide' | 'long' | 'expenses' | 'pay';
+export type Layout = 'wide' | 'long' | 'expenses' | 'pay' | 'room';
 export async function importHistory(layout: Layout, name: string, csv: string, preview: boolean): Promise<ImportResult> {
   const q = new URLSearchParams({ layout, name, preview: String(preview) });
   const res = await fetch(`/api/imports?${q}`, { method: 'POST', headers: { 'content-type': 'text/csv' }, body: csv });
@@ -142,7 +142,7 @@ export const getMilestones = () => call<Milestones | null>('GET', '/api/mileston
 
 export type CashFlow = S['CashFlow'];
 export type Flow = S['Flow'];
-/** `period`: '2026-11' or '2026'; '' for the last month that is over. */
+/** `period`: '2026-11', '2026' or 'all'; '' for the last month that is over. */
 export const getCashFlow = (period: string, months: number) =>
   call<CashFlow | null>('GET', `/api/cash-flow?${new URLSearchParams({ ...(period && { period }), months: String(months) })}`);
 

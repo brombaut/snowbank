@@ -38,7 +38,7 @@
   /** Sheet rows, in order; `fill` marks a stacked part of the bar and is its colour token. */
   type Row = { key: Key; f: (p: HistoryPoint) => number; fill?: string; cls?: string; show: boolean };
   const rows = $derived(([
-    { key: 'chart.saved_invested', f: invested, fill: 'chart-invested', cls: 'lead', show: true },
+    { key: 'chart.saved_invested', f: invested, fill: 'chart-invested', show: true },
     { key: 'pace.of_which_employer', f: (p: HistoryPoint) => p.employer, cls: 'part', show: has((p) => p.employer) },
     { key: 'chart.saved_cash', f: cash, fill: 'chart-cash', show: true },
     { key: 'chart.saved_debt', f: debt, fill: 'chart-debt', show: has(debt) },
@@ -190,7 +190,7 @@
   .tip table { border-collapse: collapse; }
   .tip td { padding: 2px 0; }
   .tip td.r { padding-left: var(--space-6); text-align: right; }
-  .tip tr.lead td, .tip tr.sub td, .tip tr.total td { font-weight: 600; }
+  .tip tr.sub td, .tip tr.total td { font-weight: 600; }
   .tip tr.sub td, .tip tr.total td { border-top: 1px solid var(--rule); }
   .tip tr.part td:first-child { padding-left: 22px; color: var(--ink-2); }
   .cols { table-layout: fixed; }
@@ -198,6 +198,5 @@
   .cols .total-col { width: var(--total); box-sizing: border-box; }
   .cols td, .cols th { padding-left: var(--space-2); padding-right: var(--space-2); }
   .cols td.hot, .cols th.hot { background: var(--ice-tint); }
-  .cols tr.lead td { font-weight: 600; }
   .cols tr.part td:first-child { padding-left: 30px; color: var(--ink-2); }
 </style>

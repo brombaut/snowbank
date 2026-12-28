@@ -117,6 +117,18 @@ pub struct RoomStart {
     pub entered_on: Option<NaiveDate>,
 }
 
+/// A pool's room in a year before its starting point, from the user's own
+/// records. Shown as history; today's room never uses it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct RoomYear {
+    pub pool: Pool,
+    pub year: i32,
+    /// For the whole year, before its contributions.
+    pub room: Cents,
+    /// Counted against that room.
+    pub contributions: Cents,
+}
+
 /// One line of a statement: a label key and an amount.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct Line {
@@ -164,7 +176,8 @@ pub struct Statement {
     pub transfers_in_count: usize,
     /// Figures beyond today, in pencil: e.g. room on 1 January next year.
     pub next: Vec<Line>,
-    /// Year by year from the start.
+    /// Year by year up to `year`, oldest first: the years before the starting
+    /// point that are known, then those worked out from it.
     pub years: Vec<YearRow>,
 }
 
@@ -512,9 +525,58 @@ fn fhsa(start: &RoomStart, accounts: &[Account], check_ins: &[CheckIn], as_of: N
     }
 }
 
+/// Puts the years before the starting point in front of a statement's own:
+/// `earlier`, worked out from older starting points, and the user's records.
+/// Each year's room is as recorded, so what came in on 1 January is what is
+/// left once the year before's unused room (and the TFSA limit) is taken off.
+fn add_past(s: &mut Statement, earlier: Vec<YearRow>, past: &[RoomYear], f: &Flows, as_of: NaiveDate, l: &Limits) {
+    let mut by_year: BTreeMap<i32, YearRow> = past
+        .iter()
+        .filter(|p| p.pool == s.pool)
+        .map(|p| {
+            let limit = match s.pool {
+                Pool::Tfsa => l.tfsa(p.year),
+                Pool::Rrsp => Limit { year: p.year, cents: Cents(0), official: true },
+                Pool::Fhsa => Limit { year: p.year, cents: Cents(l.fhsa.annual * 100), official: true },
+            };
+            let row = YearRow {
+                year: p.year,
+                room: p.room,
+                carried_in: Cents((p.room - limit.cents).0.max(0)),
+                restored: Cents(0),
+                limit,
+                contributions: p.contributions,
+                withdrawals: sum_in_year(&f.withdrawals, p.year, as_of),
+                left: p.room - p.contributions,
+            };
+            (p.year, row)
+        })
+        .collect();
+    by_year.extend(earlier.into_iter().map(|y| (y.year, y)));
+    by_year.retain(|year, _| *year < s.start.year);
+    if by_year.is_empty() {
+        return;
+    }
+    by_year.extend(std::mem::take(&mut s.years).into_iter().map(|y| (y.year, y)));
+    let mut rows: Vec<YearRow> = by_year.into_values().collect();
+    for i in 1..rows.len() {
+        let (before, y) = (rows[i - 1].clone(), &mut rows[i]);
+        if before.year + 1 != y.year || y.year > s.start.year {
+            continue;
+        }
+        match s.pool {
+            Pool::Tfsa => (y.carried_in, y.restored) = (before.left, y.room - before.left - y.limit.cents),
+            Pool::Rrsp => (y.carried_in, y.limit.cents) = (before.left, y.room - before.left),
+            Pool::Fhsa => {}
+        }
+    }
+    s.years = rows;
+}
+
 /// Room for each pool with a starting point (the latest per pool). An FHSA
-/// with no starting point starts from `first_fhsa_year`, if given.
-pub fn room(accounts: &[Account], check_ins: &[CheckIn], starts: &[RoomStart], profile: &Profile, as_of: NaiveDate) -> RoomReport {
+/// with no starting point starts from `first_fhsa_year`, if given. `past` adds
+/// earlier years to the year-by-year list.
+pub fn room(accounts: &[Account], check_ins: &[CheckIn], starts: &[RoomStart], past: &[RoomYear], profile: &Profile, as_of: NaiveDate) -> RoomReport {
     let l = limits();
     let latest = |pool: Pool| starts.iter().filter(|s| s.pool == pool).max_by_key(|s| (s.year, s.id));
     let fhsa_start = latest(Pool::Fhsa).cloned().or_else(|| {
@@ -530,11 +592,30 @@ pub fn room(accounts: &[Account], check_ins: &[CheckIn], starts: &[RoomStart], p
             entered_on: None,
         })
     });
+    let statement = |s: &RoomStart, as_of: NaiveDate| match s.pool {
+        Pool::Tfsa => tfsa(s, accounts, check_ins, as_of, &l),
+        Pool::Rrsp => rrsp(s, accounts, check_ins, &profile.earned_income, as_of, &l),
+        Pool::Fhsa => fhsa(s, accounts, check_ins, as_of, &l),
+    };
+    let with_past = |start: &RoomStart| {
+        let mut s = statement(start, as_of);
+        // Older starting points, each good until the next one's year.
+        let mut older: Vec<&RoomStart> = starts.iter().filter(|o| o.pool == start.pool && o.year < start.year).collect();
+        older.sort_by_key(|o| (o.year, o.id));
+        let mut earlier = vec![];
+        for (i, o) in older.iter().enumerate() {
+            let next = older.get(i + 1).map_or(start.year, |n| n.year);
+            let end = if o.pool == Pool::Rrsp { sixty_day_end(next) } else { year_start(next) - chrono::Days::new(1) };
+            earlier.extend(statement(o, end.min(as_of)).years.into_iter().filter(|y| y.year < next));
+        }
+        add_past(&mut s, earlier, past, &flows(start.pool, accounts, check_ins), as_of, &l);
+        s
+    };
     RoomReport {
         as_of,
-        tfsa: latest(Pool::Tfsa).map(|s| tfsa(s, accounts, check_ins, as_of, &l)),
-        rrsp: latest(Pool::Rrsp).map(|s| rrsp(s, accounts, check_ins, &profile.earned_income, as_of, &l)),
-        fhsa: fhsa_start.map(|s| fhsa(&s, accounts, check_ins, as_of, &l)),
+        tfsa: latest(Pool::Tfsa).map(with_past),
+        rrsp: latest(Pool::Rrsp).map(with_past),
+        fhsa: fhsa_start.as_ref().map(with_past),
         limits_source: l.source.clone(),
         contributions: contributions(accounts, check_ins),
     }

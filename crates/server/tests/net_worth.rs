@@ -521,13 +521,13 @@ async fn milestones() {
     ]));
     assert_eq!((&m["since"]["from"], &m["since"]["to"], &m["since"]["end"]), (&json!("2025-06-30"), &json!("2025-06-30"), &json!(210_000_00)));
     let points = m["points"].as_array().unwrap();
-    assert_eq!((points.len(), &points[2]), (6, &json!({"date": "2025-03-31", "investments": 95_000_00})));
+    assert_eq!((points.len(), &points[2]), (6, &json!({"date": "2025-03-31", "investments": 95_000_00, "accounts": [{"account_id": tfsa, "investments": 95_000_00, "put_in": 90_000_00}]})));
 
     // A check-in on 1 August is July's end, not a point of its own.
     let balances = json!([{"account_id": tfsa, "cents": 220_000_00}]);
     call(&app, "POST", "/api/check-ins", Some(json!({"date": "2025-08-01", "balances": balances}))).await;
     let m = get("2025-12-31").await;
-    assert_eq!(m["points"].as_array().unwrap()[6..], [json!({"date": "2025-07-31", "investments": 220_000_00})]);
+    assert_eq!(m["points"].as_array().unwrap()[6..], [json!({"date": "2025-07-31", "investments": 220_000_00, "accounts": [{"account_id": tfsa, "investments": 220_000_00, "put_in": 190_000_00}]})]);
     assert_eq!((&m["since"]["months"], &m["since"]["growth"]), (&json!(1), &json!(10_000_00)));
 
     // As of April: 100,000 reached, and 5,000 more since, with 10,000 put in.

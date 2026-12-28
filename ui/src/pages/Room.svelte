@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Pool, Statement } from '../api';
   import { data } from '../data.svelte';
-  import { formatAmount, formatDayMonth, t } from '../i18n';
+  import { formatAmount, formatDayMonth, formatHeadline, t } from '../i18n';
   import Amount from '../lib/Amount.svelte';
   import RoomForm from '../lib/RoomForm.svelte';
   import ContributionSheet from '../lib/ContributionSheet.svelte';
@@ -19,6 +19,10 @@
     { pool: 'fhsa', title: 'FHSA' },
   ];
   const statementOf = (p: Pool): Statement | null | undefined => room[p];
+  /** The pools with a year-by-year list. */
+  const history = $derived(pools.flatMap(({ pool, title }) => (room[pool] ? [{ pool, title, s: room[pool]! }] : [])));
+  /** RRSP room added next year comes from this year's income, which may not be entered. */
+  const unknownNew = (s: Statement) => s.pool === 'rrsp' && !s.next.find((l) => l.item === 'new_room')?.cents;
   const nameOf = (id: number) => data.nw?.accounts.find((l) => l.account.id === id)?.account.name ?? '';
   /** Last day of the first 60 days of a year, as an ISO date. */
   const sixtyDayEnd = (y: number) => new Date(Date.UTC(y, 0, 60)).toISOString().slice(0, 10);
@@ -61,68 +65,27 @@
       </header>
 
       {#if s}
+        {@const next = s.next.find((l) => l.item === 'room_jan1' || l.item === 'room_next')}
+        <div class="cfp-pad now">
+          <span class="cfp-label">{t('room.available')}</span>
+          <span class="cfp-num-xl" class:is-neg={s.available < 0}>{s.available < 0 ? `(${formatHeadline(s.available)})` : formatHeadline(s.available)}</span>
+        </div>
         <table class="cfp-sheet statement">
           <tbody>
-            {#if pool === 'tfsa'}
-              <tr>
-                <td>{t('room.room_jan1', { year: s.year })}
-                  {#if s.year !== s.start.year}<span class="cfp-caption">· {t('room.from_start', { year: s.start.year })}</span>{/if}</td>
-                <td class="r"><span class="cfp-num" class:is-pencil={s.year !== s.start.year}>{formatAmount(s.room)}</span></td>
-              </tr>
-              <tr>
-                <td>{s.by_account.length > 1 ? t('room.contributions_n', { n: s.by_account.length }) : t('room.contributions')}</td>
-                <td class="r">{@render minus(s.contributions)}</td>
-              </tr>
-              {#if s.transfers_in_count}
-                <tr><td>{t('room.transfers_in', { n: s.transfers_in_count })}</td><td class="r"><span class="cfp-num">0.00</span></td></tr>
-              {/if}
-            {:else if pool === 'rrsp'}
-              {#each s.lines as l (l.item)}
-                <tr>
-                  <td>{l.item === 'carried' ? t('room.carried', { year: l.year ?? s.year - 1 }) : l.item === 'new_room' ? t('room.new_room', { year: l.year ?? s.year - 1 }) : t('room.room_for', { year: s.year })}</td>
-                  <td class="r"><Amount cents={l.cents} /></td>
-                </tr>
-              {/each}
-              {#if s.lines.length > 1}<tr class="sub"><td>{t('room.room_for', { year: s.year })}</td><td class="r"><Amount cents={s.room} /></td></tr>{/if}
+            <tr><td>{t('room.room_for', { year: s.year })}</td><td class="r"><Amount cents={s.room} /></td></tr>
+            {#if pool === 'rrsp'}
               {#each s.by_account as a (a.account_id)}
                 <tr>
-                  <td>{nameOf(a.account_id)}{#if a.employer}<span class="cfp-caption"> · {t('room.you_employer', { you: formatAmount(a.contributions - a.employer), employer: formatAmount(a.employer) })}</span>{/if}</td>
+                  <td>{nameOf(a.account_id)}{#if a.employer}<span class="cfp-caption"> · {t('room.employer_part', { amount: formatAmount(a.employer) })}</span>{/if}</td>
                   <td class="r">{@render minus(a.contributions)}</td>
                 </tr>
               {/each}
-              {#if unrecorded(s)}
-                <tr><td>{t('room.unrecorded')}</td><td class="r">{@render minus(unrecorded(s))}</td></tr>
-              {/if}
+              {#if unrecorded(s)}<tr><td>{t('room.unrecorded')}</td><td class="r">{@render minus(unrecorded(s))}</td></tr>{/if}
             {:else}
-              {#each s.lines as l (l.item)}
-                <tr>
-                  <td>{l.item === 'annual' ? t('room.annual', { year: s.year }) : l.item === 'carried' ? t('room.carried', { year: l.year ?? s.year - 1 }) : t('room.participation', { year: s.year })}</td>
-                  <td class="r"><Amount cents={l.cents} /></td>
-                </tr>
-              {/each}
-              {#if s.lines.length > 1}<tr class="sub"><td>{t('room.room_for', { year: s.year })}</td><td class="r"><Amount cents={s.room} /></td></tr>{/if}
-              <tr><td>{t('room.row.contributions')} {s.year}</td><td class="r">{@render minus(s.contributions)}</td></tr>
+              <tr><td>{t('room.contributions')}</td><td class="r">{@render minus(s.contributions)}</td></tr>
             {/if}
-            <tr class="total"><td>{t('room.available')}</td><td class="r"><Amount cents={s.available} /></td></tr>
-            {#each s.next.filter((l) => l.item !== 'counts_until') as l (l.item)}
-              {@const label = {
-                withdrawals_back: t('room.withdrawals_back', { year: (l.year ?? year) - 1 }),
-                limit: t('room.limit', { year: l.year ?? year }),
-                room_jan1: t('room.room_jan1', { year: l.year ?? year }),
-                room_next: t('room.room_next', { year: l.year ?? year }),
-                new_room: t('room.new_room', { year: l.year ?? year }),
-                allowance: t('room.allowance'),
-                lifetime_used: t('room.lifetime_used'),
-                lifetime_left: t('room.lifetime_left'),
-              }[l.item] ?? l.item}
-              <tr class:sub={l.item === 'room_jan1' || l.item === 'room_next'}>
-                <td>{label}{#if l.item === 'limit' && l.projected}<span class="cfp-caption"> · {t('room.estimate')}</span>{/if}</td>
-                <td class="r">
-                  {#if l.projected}<span class="cfp-num is-pencil" class:u={l.item === 'limit'}>{formatAmount(l.cents)}</span>
-                  {:else}<Amount cents={l.cents} />{/if}
-                </td>
-              </tr>
-            {/each}
+            {#if pool === 'fhsa'}<tr><td>{t('room.lifetime_left')}</td><td class="r"><Amount cents={s.next.find((l) => l.item === 'lifetime_left')?.cents} /></td></tr>{/if}
+            {#if next}<tr><td>{t('room.room_next', { year: next.year ?? year })}{#if unknownNew(s)}<span class="cfp-caption"> · {t('room.before_new', { year: s.year })}</span>{/if}</td><td class="r"><span class="cfp-num is-pencil">{formatAmount(next.cents)}</span></td></tr>{/if}
           </tbody>
         </table>
         <div class="cfp-pad foot">
@@ -152,38 +115,52 @@
   {/each}
 </div>
 
-<ContributionSheet />
-
-{#if room.tfsa && room.tfsa.years.length > 1}
-  {@const s = room.tfsa}
-  {@const back = s.next.find((l) => l.item === 'withdrawals_back')}
-  {@const limit = s.next.find((l) => l.item === 'limit')}
+{#if history.length}
   <section class="cfp-panel sheet">
     <header><h2 class="cfp-heading">{t('room.by_year')}</h2><span class="cfp-caption"><span class="is-pencil">{t('room.italic')}</span> {t('room.by_year_caption')}</span></header>
-    <table class="cfp-sheet">
+    <table class="cfp-sheet tight">
       <thead>
         <tr class="hdr">
-          <th class="label"></th>
-          {#each s.years as y (y.year)}<th class="r">{y.year}</th>{/each}
-          <th class="r proj-h">{t('room.projected_col', { year: s.year + 1 })}</th>
+          <th>{t('col.account')}</th><th>{t('room.form.year')}</th><th class="r">{t('room.row.carried')}</th><th class="r">{t('room.row.new')}</th><th class="r">{t('room.row.restored')}</th>
+          <th class="r">{t('room.row.room')}</th><th class="r">{t('room.row.contributions')}</th><th class="r">{t('room.row.left')}</th><th class="r">{t('room.row.withdrawals')}</th>
         </tr>
       </thead>
-      <tbody>
-        <tr><td>{t('room.row.carried')}</td>{#each s.years as y (y.year)}<td class="r"><Amount cents={y.carried_in} /></td>{/each}
-          <td class="r proj"><span class="cfp-num is-pencil">{formatAmount(s.available)}</span></td></tr>
-        <tr><td>{t('room.row.limit')}</td>{#each s.years as y (y.year)}<td class="r"><Amount cents={y.limit.cents} /></td>{/each}
-          <td class="r proj"><span class="cfp-num is-pencil" class:u={limit?.projected}>{formatAmount(limit?.cents ?? 0)}{limit?.projected ? '*' : ''}</span></td></tr>
-        <tr><td>{t('room.row.restored')}</td>{#each s.years as y (y.year)}<td class="r"><Amount cents={y.restored} /></td>{/each}
-          <td class="r proj"><span class="cfp-num is-pencil">{formatAmount(back?.cents ?? 0)}</span></td></tr>
-        <tr><td>{t('room.row.contributions')}</td>{#each s.years as y (y.year)}<td class="r">{@render minus(y.contributions)}</td>{/each}
-          <td class="r proj"><span class="cfp-num dash">—</span></td></tr>
-        <tr><td>{t('room.row.withdrawals')}</td>{#each s.years as y (y.year)}<td class="r"><Amount cents={y.withdrawals} /></td>{/each}
-          <td class="r proj"><span class="cfp-num dash">—</span></td></tr>
-        <tr class="total"><td>{t('room.row.left')}</td>{#each s.years as y (y.year)}<td class="r"><Amount cents={y.left} /></td>{/each}<td class="r proj"></td></tr>
-      </tbody>
+      {#each history as { pool, title, s } (pool)}
+        {@const next = s.next.find((l) => l.item === 'room_jan1' || l.item === 'room_next')}
+        {@const item = (k: string) => s.next.find((l) => l.item === k)?.cents ?? 0}
+        <tbody>
+          {#each s.years as y, i (y.year)}
+            {@const first = i === 0 || s.years[i - 1].year !== y.year - 1}
+            <tr class:sel={y.year === s.year}>
+              <td class="pool-name">{i === 0 ? title : ''}</td>
+              <td class="cfp-num">{y.year}</td>
+              <td class="r">{#if !(first && pool === 'rrsp')}<Amount cents={y.carried_in} />{/if}</td>
+              <td class="r">{#if !(first && pool === 'rrsp')}<Amount cents={pool === 'fhsa' ? y.room - y.carried_in : y.limit.cents} />{/if}</td>
+              <td class="r">{#if y.restored}<Amount cents={y.restored} />{/if}</td>
+              <td class="r strong"><Amount cents={y.room} /></td>
+              <td class="r">{#if y.contributions}<Amount cents={y.contributions} />{/if}</td>
+              <td class="r strong"><Amount cents={y.left} /></td>
+              <td class="r">{#if y.withdrawals}<Amount cents={y.withdrawals} />{/if}</td>
+            </tr>
+          {/each}
+          {#if next}
+            {@const carried = pool === 'fhsa' ? Math.min(Math.max(s.available, 0), next.cents) : s.available}
+            <tr class="next">
+              <td></td><td class="cfp-num is-pencil">{next.year}</td>
+              <td class="r cfp-num is-pencil">{formatAmount(carried)}</td>
+              <td class="r cfp-num is-pencil">{unknownNew(s) ? '—' : formatAmount(pool === 'tfsa' ? item('limit') : pool === 'rrsp' ? item('new_room') : next.cents - carried)}</td>
+              <td class="r cfp-num is-pencil">{item('withdrawals_back') ? formatAmount(item('withdrawals_back')) : ''}</td>
+              <td class="r cfp-num is-pencil strong">{formatAmount(next.cents)}</td><td></td><td></td><td></td>
+            </tr>
+          {/if}
+        </tbody>
+      {/each}
     </table>
   </section>
 {/if}
+
+<ContributionSheet />
+
 <p class="cfp-caption">
   {#if room.tfsa?.next.find((l) => l.item === 'limit')?.projected}{t('room.limit_footnote', { year: (room.tfsa?.year ?? year) + 1 })}{/if}
   {t('room.limits_source', { source: room.limits_source })}
@@ -195,11 +172,13 @@
   .pools { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-6); align-items: stretch; }
   .pool { overflow: hidden; display: flex; flex-direction: column; }
   .sheet { overflow: hidden; }
-  .statement { background: transparent; }
+  .statement { background: transparent; border-top: 1px solid var(--rule); }
+  .now { display: flex; flex-direction: column; gap: var(--space-1); }
+  .tight td, .tight th { height: 30px; padding-top: var(--space-1); padding-bottom: var(--space-1); }
+  .tight tbody + tbody tr:first-child td { border-top: 2px solid var(--ink); }
+  .pool-name, .strong { font-weight: 600; }
+  .tight .strong :global(.cfp-num) { font-weight: 600; }
+  .next td { background: var(--pencil-tint); }
   .foot { display: flex; flex-direction: column; gap: 6px; margin-top: auto; border-top: 1px solid var(--rule); }
   .split { display: flex; justify-content: space-between; }
-  .label { width: 30%; }
-  .proj-h { background: var(--pencil-tint) !important; color: var(--pencil) !important; }
-  .proj { background: var(--pencil-tint); }
-  .dash { color: var(--ink-3); }
 </style>

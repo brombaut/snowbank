@@ -1,7 +1,8 @@
 # Importing history
 
 Snowbank imports past balances from a CSV file in one of two layouts
-(wide and long), past expenses in a third, and past pay in a fourth.
+(wide and long), past expenses in a third, past pay in a fourth and past
+contribution room in a fifth.
 There is no column mapping: a file in any other layout is converted once,
 with a script or an AI agent, using this page.
 
@@ -134,6 +135,30 @@ date,source,gross,taxable_benefits,pre_tax,taxes,post_tax,take_home,type
 - The preview lists the rows worth a look: no gross amount, a take-home
   that doesn't add up, an exact repeat, or a pay already recorded. They
   are all imported.
+
+## Room layout
+
+One year of one plan per row: the room in years before the starting room
+entered on the Contribution room screen.
+
+```csv
+Account,Year,Total Room,Contributions,Unused Room
+TFSA,2023,16500.00,4000.00,12500.00
+TFSA,2024,19500.00,7000.00,12500.00
+RRSP,2024,21000.00,9000.00,12000.00
+```
+
+- Columns: `account` (TFSA, RRSP or FHSA), `year`, `total room`,
+  `contributions`, and optionally `unused room`. Their order and case
+  don't matter; any other column is refused.
+- `total room` is the room for the whole year, before its contributions:
+  what was carried over, the new room, and TFSA withdrawals coming back.
+- An RRSP contribution in January or February goes with the year it was
+  counted against.
+- Enter the plan's starting room first. The starting year and later ones are
+  left out, as Snowbank works those out; the preview names them.
+- These years are history only. Today's room is always worked out from the
+  starting room, and check-ins aren't changed.
 
 ## Amounts
 

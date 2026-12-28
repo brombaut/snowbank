@@ -58,6 +58,7 @@ move items between the other lists as plans change.
 | 27 Dec 2026 | Expense search across all dates by note, category, account, amount or year, with the number found and their total; the expense list sorts by any column |
 | 27 Dec 2026 | One-off expenses: marked one by one, or everything in a category or search at once; counted in what was spent, shown as their own part of the chart, and left out of averages and comparisons; kept in the CSV layout |
 | 27 Dec 2026 | Beta's "done when" test passes: a made-up year of expenses and pay imported with its odd rows flagged, undone and imported again, with spending, invested and savings rate matching a hand calculation. The walkthrough and two months of real use are left |
+| 28 Dec 2026 | First round of walkthrough fixes. Net worth: dates in the card headings, "Total added" in place of "Saved", accounts chart and table side by side. Milestones: investments by account, with what counts, what doesn't, and what each account held at each milestone. Investing pace: cards with recorded figures only, a plain table by year, and no room runway. Contribution room: every year from an imported history, with room carried over, added, used and left. Cash flow: one period picker |
 
 **Now**: Alpha in real use. Real net worth data goes in, and feedback is
 fixed as it comes.

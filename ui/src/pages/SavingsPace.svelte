@@ -1,12 +1,11 @@
 <script lang="ts">
-  import type { Snippet } from 'svelte';
   import * as Plot from '@observablehq/plot';
   import { getPace, getPaceAssumptions, putPaceAssumptions, type AssetMix, type Pace } from '../api';
   import { data } from '../data.svelte';
-  import { formatAxis, formatHeadline, formatMonthYear, formatWhole, t } from '../i18n';
+  import { formatAxis, formatHeadline, formatWhole, t } from '../i18n';
   import { centsToInput, parseCents } from '../money';
-    import Chart from '../lib/Chart.svelte';
-  import Swatch from '../lib/Swatch.svelte';
+  import Amount from '../lib/Amount.svelte';
+  import Chart from '../lib/Chart.svelte';
   import { base, grid, token } from '../lib/chartStyle';
 
   // Edited assumptions, kept in the data folder; blank means the default.
@@ -64,14 +63,24 @@
   });
 
   const reset = () => ([retPct, fees, inflation, monthly, span] = ['', '', '', '', '']);
-  // The year's range, as on Net worth: January to the last month with a change.
   const yearReturn = $derived(pace?.returns.years.find((r) => r.year === year));
-  const end = $derived(pace?.projection.at(-1));
+  /** One row per recorded year, newest first: what it added, and where it ended.
+   *  The first year's start isn't known, so it has only its end. */
+  const recorded = $derived.by(() => {
+    const ends = [...(pace?.past ?? []), ...(pace?.projection.slice(0, 1) ?? [])];
+    return ends.map((p, i) => {
+      const [y, before] = [Number(p.date.slice(0, 4)), ends[i - 1]];
+      const put_in = before ? p.put_in - before.put_in : null;
+      const pct = pace?.returns.years.find((r) => r.year === y)?.pct;
+      return { year: y, put_in, growth: before ? p.investments - before.investments - put_in! : null, pct: pct == null ? null : Number(pct), end: p.investments };
+    }).toReversed();
+  });
+  const [thisYear, lastYear] = $derived([recorded.find((r) => r.year === year), recorded.find((r) => r.year === year - 1)]);
+  const employer = $derived((pace?.months ?? []).filter((m) => m.to.startsWith(String(year))).reduce((a, m) => a + (m.employer ?? 0), 0));
   // Columns: past year ends (the last 5 for a projection of 5 years or less,
   // else all), now, then every year up to 10 years, every 5 up to 30, else
   // every 10; always the last.
-  const LABEL = 160; // px, the sheet's first column; the chart's left margin matches it
-  const COL = 84; // px, the narrowest a column gets before the chart and sheet scroll sideways
+  const LEFT = 72; // px, the chart's left margin
   const cols = $derived.by(() => {
     const pts = pace?.projection ?? [];
     const n = pts.length - 1;
@@ -80,21 +89,6 @@
     const ahead = pts.filter((_, i) => i % step === 0 || i === n).map((p, i) => ({ ...p, projected: i > 0 }));
     return [...past, ...ahead].map((p) => ({ ...p, label: p.date.slice(0, 4), growth: p.investments - p.put_in }));
   });
-
-  const firstAhead = $derived(cols.find((c) => c.projected));
-  // Investment accounts with a balance in any column, largest last recorded first.
-  const accts = $derived.by(() => {
-    const ids = [...new Set(cols.flatMap((c) => c.accounts.filter((a) => a.investments || a.put_in).map((a) => a.account_id)))];
-    const last = cols.findLast((c) => c.accounts.length)?.accounts ?? [];
-    const value = (id: number) => last.find((a) => a.account_id === id)?.investments ?? 0;
-    return ids.sort((a, b) => value(b) - value(a)).map((id) => ({ id, account: data.nw?.accounts.find((l) => l.account.id === id)?.account }));
-  });
-
-  // Amounts in thousands once any reaches a million, so the columns stay narrow.
-  const inK = $derived(cols.some((c) => c.investments >= 100_000_000));
-  const cell = (cents: number) => (inK ? `${formatWhole(Math.round(cents / 100_000) * 100)}k` : formatWhole(cents));
-  /** A sheet amount: market growth can be negative. */
-  const amount = (cents: number) => `${cents < 0 ? '−' : ''}${cell(cents)}`;
 
   /** "+7.8%" */
   const pct = (v: number) => `${v < 0 ? '−' : '+'}${Math.abs(v).toFixed(1)}%`;
@@ -106,9 +100,17 @@
     return y ? Number(y.pct) : null;
   };
 
-  // Stacked bars over the sheet's columns: put in, with growth on top.
+  let hover = $state<number | null>(null);
+  let width = $state(0);
+  const step = $derived((width - LEFT) / Math.max(1, cols.length));
+  function onmove(e: PointerEvent) {
+    const i = Math.floor((e.clientX - (e.currentTarget as HTMLElement).getBoundingClientRect().left - LEFT) / step);
+    hover = i >= 0 && i < cols.length ? i : null;
+  }
+
+  // Stacked bars, one per year: put in, with growth on top.
   function plot(width: number): Plot.PlotOptions {
-    const step = (width - LABEL) / Math.max(1, cols.length);
+    const step = (width - LEFT) / Math.max(1, cols.length);
     const ahead = cols.find((c) => c.projected);
     const bars = cols.flatMap((c) => [
       { col: c.label, key: 'put_in', v: c.put_in, projected: c.projected },
@@ -117,12 +119,12 @@
     const [invested, growth, sheet] = ['chart-invested', 'chart-growth', 'sheet'].map(token);
     return {
       ...base(),
-      marginLeft: LABEL,
+      marginLeft: LEFT,
       marginRight: 0,
       marginTop: 12,
-      marginBottom: 8,
-      // No band padding: each band is exactly one sheet column; the bars inset instead.
-      x: { domain: cols.map((c) => c.label), label: null, axis: null, padding: 0 },
+      marginBottom: 28,
+      // No band padding: the bars inset instead, so hovering covers the whole width.
+      x: { domain: cols.map((c) => c.label), label: null, tickSize: 0, padding: 0 },
       y: { ...grid(5), label: null, tickFormat: (c: number) => `$${formatAxis(c)}`, nice: true },
       marks: [
         // Today | ahead: a rule between the last recorded column and the first projected one.
@@ -143,91 +145,73 @@
 
 {#if pace}
   <div class="cfp-strip">
-    <div>
-      <span class="cfp-label">{t('pace.average')}</span>
-      {#if pace.average != null}
-        <span class="cfp-num-xl" class:is-neg={pace.average < 0}>{pace.average < 0 ? `(${formatHeadline(pace.average)})` : formatHeadline(pace.average)}</span>
-        <span class="cfp-caption">
-          {pace.average_employer ? t('pace.incl_employer', { amount: formatWhole(pace.average_employer) }) : t('pace.average_over', { n: pace.average_months })}
-        </span>
-      {:else}
-        <span class="cfp-num-xl dash">—</span>
-        <span class="cfp-caption">{t('pace.no_average')}</span>
-      {/if}
-    </div>
-    <div>
-      <span class="cfp-label">{t('pace.return_year', { year })}</span>
-      {#if yearReturn}
-        <span class="cfp-num-xl" class:is-neg={Number(yearReturn.pct) < 0}>{pct(Number(yearReturn.pct))}</span>
-        <span class="cfp-caption">{t('pace.return_year_caption')}</span>
-      {:else}
-        <span class="cfp-num-xl dash">—</span>
-      {/if}
-    </div>
-    {#if pace.runway}
+    {#snippet tile(label: string, cents: number | null | undefined, caption: string, large = false)}
       <div>
-        <span class="cfp-label">{t('pace.runway')}</span>
-        {#if pace.runway.runs_out}
-          <span class="cfp-num-xl is-pencil">{formatMonthYear(pace.runway.runs_out)}</span>
+        <span class="cfp-label">{label}</span>
+        {#if cents != null}
+          <span class={large ? 'cfp-num-xl' : 'cfp-num-lg'} class:is-neg={cents < 0}>{cents < 0 ? `(${formatHeadline(cents)})` : formatHeadline(cents)}</span>
+          {#if caption}<span class="cfp-caption">{caption}</span>{/if}
         {:else}
-          <span class="cfp-num-lg is-pencil">{t('pace.runway_never')}</span>
+          <span class="cfp-num-lg dash">—</span>
         {/if}
-        <span class="cfp-caption">{t('pace.runway_caption', { available: formatWhole(pace.runway.available), yearly: formatWhole(pace.runway.yearly) })}</span>
       </div>
-    {/if}
-    {#if end}
-      <div>
-        <span class="cfp-label">{pace.age_at_end != null ? t('pace.at_pace_age', { age: pace.age_at_end }) : t('pace.at_pace', { years: pace.assumptions.years })}</span>
-        <span class="cfp-num-xl is-pencil">{formatHeadline(end.investments)}</span>
-        <span class="cfp-caption">{t('pace.at_pace_caption', { put_in: formatWhole(end.put_in), growth: formatWhole(end.investments - end.put_in) })}</span>
-      </div>
-    {/if}
+    {/snippet}
+    {@render tile(t('pace.invested_so_far', { year }), thisYear?.put_in, employer ? t('pace.incl_employer', { amount: formatHeadline(employer) }) : '', true)}
+    {@render tile(t('pace.invested_in', { year: year - 1 }), lastYear?.put_in, '')}
+    {@render tile(t('pace.average', { n: pace.average_months }), pace.average, pace.average_employer ? t('pace.incl_employer', { amount: formatHeadline(pace.average_employer) }) : '')}
+    {@render tile(t('pace.growth_so_far', { year }), thisYear?.growth, yearReturn ? t('pace.return_caption', { pct: pct(Number(yearReturn.pct)) }) : '')}
   </div>
 
+  <section class="cfp-panel sheet">
+    <header>
+      <h2 class="cfp-heading">{t('pace.projection')}</h2>
+      <ul class="legend">
+        <li><i class="sw" style:background="var(--chart-invested)"></i>{t('pace.put_in')}</li>
+        <li><i class="sw" style:background="var(--chart-growth)"></i>{t('pace.growth')}</li>
+        <li><i class="sw ahead"></i>{t('pace.projected')}</li>
+      </ul>
+    </header>
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <div class="plot" bind:clientWidth={width} onpointermove={onmove} onpointerleave={() => (hover = null)}>
+      {#if hover != null}<div class="band" style:left="{LEFT + hover * step}px" style:width="{step}px"></div>{/if}
+      <Chart {plot} height={340} label={t('pace.projection')} />
+      {#if hover != null && cols[hover]}
+        {@const c = cols[hover]}
+        {@const y = ret(c)}
+        <div class="tip" style:left="{LEFT + (hover + 0.5) * step}px" class:flip={hover >= cols.length / 2}>
+          <p class="tip-head">{c.label}{c.projected ? ` · ${t('pace.projected').toLowerCase()}` : ''}{born != null ? ` · ${t('pace.age', { age: Number(c.label) - born })}` : ''}</p>
+          <table>
+            <tbody>
+              <tr><td><i class="sw" style:background="var(--chart-growth)"></i>{t('pace.growth')}</td><td class="r"><Amount cents={c.growth} whole /></td></tr>
+              <tr><td><i class="sw" style:background="var(--chart-invested)"></i>{t('pace.put_in')}</td><td class="r"><Amount cents={c.put_in} whole /></td></tr>
+              <tr class="total"><td>{t('pace.col.investments')}</td><td class="r"><Amount cents={c.investments} whole /></td></tr>
+              {#if y != null}<tr><td>{t('pace.return_row')}</td><td class="r cfp-num">{pct(y)}</td></tr>{/if}
+            </tbody>
+          </table>
+        </div>
+      {/if}
+    </div>
+  </section>
+
   <div class="split">
-    <section class="cfp-panel">
-      <header><h2 class="cfp-heading">{t('pace.projection')}</h2><span class="cfp-caption">{t('pace.projection_caption')}</span></header>
-      {#snippet step(i: number, f: (p: (typeof cols)[number]) => number)}
-        {#if i > 0}
-          {@const d = f(cols[i]) - f(cols[i - 1])}
-          <span class="cfp-num step" class:is-neg={d < 0}>{d < 0 ? '−' : '+'}{cell(d)}</span>
-        {/if}
-      {/snippet}
-      <!-- Chart and sheet scroll sideways together once the columns no longer fit. -->
-      <div class="wide"><div style:min-width="{LABEL + cols.length * COL}px">
-      <div class="plot"><Chart {plot} height={320} label={t('pace.projection')} /></div>
-      <table class="cfp-sheet cols" style="--label: {LABEL}px">
+    <section class="cfp-panel sheet">
+      <header><h2 class="cfp-heading">{t('pace.by_year')}</h2></header>
+      <table class="cfp-sheet">
         <thead>
-          <tr class="hdr">
-            <th class="label"></th>
-            {#each cols as c (c.label)}<th class="r" class:ahead={c === firstAhead}>{c.label}</th>{/each}
-          </tr>
+          <tr class="hdr"><th>{t('pace.year')}</th><th class="r">{t('pace.col.invested')}</th><th class="r">{t('pace.growth')}</th><th class="r">{t('pace.return_row')}</th><th class="r">{t('pace.col.end')}</th></tr>
         </thead>
         <tbody>
-          {#if born != null}
-            <tr class="age"><td>{t('pace.col.age')}</td>{#each cols as c (c.label)}<td class="r" class:ahead={c === firstAhead}><span class="cfp-num">{Number(c.label) - born}</span></td>{/each}</tr>
-          {/if}
-          <tr><td><i class="sw" style:background="var(--chart-invested)"></i>{t('pace.put_in')}</td>{#each cols as c, i (c.label)}<td class="r" class:ahead={c === firstAhead}><span class="cfp-num" class:is-pencil={c.projected}>{cell(c.put_in)}</span>{@render step(i, (p) => p.put_in)}</td>{/each}</tr>
-          <tr><td><i class="sw" style:background="var(--chart-growth)"></i>{t('pace.growth')}</td>{#each cols as c, i (c.label)}<td class="r" class:ahead={c === firstAhead}><span class="cfp-num" class:is-pencil={c.projected} class:is-neg={c.growth < 0}>{amount(c.growth)}</span>{@render step(i, (p) => p.growth)}</td>{/each}</tr>
-          <tr><td>{t('pace.return_row')}</td>{#each cols as c (c.label)}{@const r = ret(c)}<td class="r" class:ahead={c === firstAhead}>{#if r != null}<span class="cfp-num" class:is-pencil={c.projected} class:is-neg={!c.projected && r < 0}>{pct(r)}</span>{/if}</td>{/each}</tr>
-          <tr class="total"><td>{t('pace.col.investments')}</td>{#each cols as c (c.label)}<td class="r" class:ahead={c === firstAhead}><span class="cfp-num" class:is-pencil={c.projected}>{cell(c.investments)}</span></td>{/each}</tr>
+          {#each recorded as y (y.year)}
+            <tr>
+              <td>{y.year === year ? t('pace.year_so_far', { year }) : y.year}</td>
+              <td class="r"><Amount cents={y.put_in} whole /></td>
+              <td class="r"><Amount cents={y.growth} whole /></td>
+              <td class="r cfp-num" class:is-neg={(y.pct ?? 0) < 0}>{y.pct == null ? '—' : pct(y.pct)}</td>
+              <td class="r"><Amount cents={y.end} whole /></td>
+            </tr>
+          {/each}
         </tbody>
-        {#if accts.length > 1}
-          <!-- Each account, recorded columns only: no projection per account. -->
-          {#snippet acctRow(id: number, label: Snippet | string, f: (a: { investments: number; put_in: number }) => number, cls: string)}
-            <tr class={cls}><td>{#if typeof label === 'string'}{label}{:else}{@render label()}{/if}</td>{#each cols as c, i (c.label)}{@const a = c.accounts.find((x) => x.account_id === id)}<td class="r" class:ahead={c === firstAhead}>{#if a}<span class="cfp-num" class:is-neg={f(a) < 0}>{amount(f(a))}</span>{@render step(i, (p) => { const x = p.accounts.find((y) => y.account_id === id); return x ? f(x) : 0; })}{/if}</td>{/each}</tr>
-          {/snippet}
-          <tbody class="accts">
-            {#each accts as a (a.id)}
-              {#snippet name()}{#if a.account}<Swatch colour={a.account.colour} />{a.account.name}{/if}{/snippet}
-              {@render acctRow(a.id, name, (x) => x.investments, 'grp')}
-              {@render acctRow(a.id, t('pace.put_in'), (x) => x.put_in, 'in put')}
-              {@render acctRow(a.id, t('pace.growth'), (x) => x.investments - x.put_in, 'in grow')}
-            {/each}
-          </tbody>
-        {/if}
       </table>
-      </div></div>
     </section>
 
     <section class="cfp-panel">
@@ -272,40 +256,29 @@
 {/if}
 
 <style>
-  /* Five figures don't fit one row in a narrower window: wrap, with hairlines between cells. */
-  @media (max-width: 1300px) {
-    .cfp-strip { grid-auto-flow: row; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); overflow: hidden; }
-    .cfp-strip > div { border-left: 0; box-shadow: -1px -1px 0 var(--rule); }
-  }
   .dash { color: var(--ink-3); }
+  .sheet { overflow: hidden; }
   .split { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: var(--space-6); align-items: start; }
   .fields { display: flex; flex-direction: column; gap: var(--space-4); }
   .unit { border-right: 0 !important; border-left: 1px solid var(--rule); }
   input.default::placeholder { color: var(--ink-2); opacity: 1; }
   .notes { border-top: 1px solid var(--rule); padding-top: var(--space-3); }
   .notes .cfp-ref { vertical-align: baseline; }
-  .split > .cfp-panel:first-child { overflow: hidden; }
-  .plot { padding-top: var(--space-4); }
-  .wide { overflow-x: auto; }
-  /* Below 1700px the sheet needs the full width: assumptions move under it, fields in a row. */
-  @media (max-width: 1700px) {
+  @media (max-width: 1150px) {
     .split { grid-template-columns: minmax(0, 1fr); }
-    .fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); align-items: start; gap: var(--space-4) var(--space-6); }
-    .fields .notes { grid-column: 1 / -1; }
   }
-  .cols { table-layout: fixed; }
-  .cols .label { width: var(--label); box-sizing: border-box; }
-  .cols td, .cols th { padding-left: var(--space-2); padding-right: var(--space-2); }
-  .cols tr.total td { font-weight: 600; }
-  .cols tr.age td { color: var(--ink-2); }
-  .accts tr:first-child td { border-top: var(--space-6) solid var(--paper); }
-  /* A faint wash of each series' colour, so put in and growth read apart. */
-  .accts tr.put td { background: color-mix(in srgb, var(--chart-invested) 24%, transparent); }
-  .accts tr.grow td { background: color-mix(in srgb, var(--chart-growth) 30%, transparent); }
-  .accts tr.in td:first-child { padding-left: var(--space-6); color: var(--ink-2); }
-  .cols .ahead { border-left: 2px dashed var(--ink-3); }
-  .step { display: block; font-size: 11px; color: var(--ink-2); }
-  .step.is-neg { color: var(--debit); }
+  .legend { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-6); margin: 0; padding: 0; list-style: none; }
   .sw { display: inline-block; width: 14px; height: 14px; border-radius: 2px; margin-right: var(--space-2); vertical-align: -2px; }
+  .sw.ahead { background: linear-gradient(135deg, var(--chart-invested) 50%, var(--chart-growth) 50%); opacity: 0.6; }
+  .plot { position: relative; padding: var(--space-4) 0 var(--space-2); }
+  .plot :global(.chart) { position: relative; }
+  .band { position: absolute; top: 0; bottom: 0; background: var(--ice-tint); pointer-events: none; }
+  .tip { position: absolute; top: var(--space-4); z-index: 2; margin-left: 14px; pointer-events: none; background: var(--sheet); border: 1px solid var(--rule-strong); border-radius: var(--radius-2); box-shadow: var(--shadow-sheet); padding: var(--space-2) var(--space-3); font-size: 13px; white-space: nowrap; }
+  .tip.flip { transform: translateX(calc(-100% - 28px)); }
+  .tip-head { margin: 0 0 var(--space-1); font-weight: 600; }
+  .tip table { border-collapse: collapse; }
+  .tip td { padding: 2px 0; }
+  .tip td.r { padding-left: var(--space-6); text-align: right; }
+  .tip tr.total td { font-weight: 600; border-top: 1px solid var(--rule); }
   .num { text-align: right; font-family: var(--font-mono); }
 </style>

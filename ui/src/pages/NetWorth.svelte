@@ -65,6 +65,8 @@
   const sum = (f: (p: HistoryPoint) => number) => shown.reduce((a, p) => a + f(p), 0);
   const lastActive = $derived(shown.findLast((p) => p.change !== 0) ?? shown.at(-1));
   const period = $derived(lastActive ? `${formatMonthYear(shown[0].to)} – ${formatMonthYear(lastActive.to)}` : '');
+  /** The time the cards cover, for their headings: "in 2026 so far", "in 2025", "Dec 2025 – Nov 2026". */
+  const over = $derived(range === year ? t('net_worth.so_far', { year }) : typeof range === 'number' ? t('net_worth.in_year', { year: range }) : `· ${period}`);
   const start = $derived(shown.length ? points.find((p) => p.to === shown[0].from) : undefined);
   /** The range's last month end: balances and changes in the accounts sheet are as of it. */
   const end = $derived(shown.at(-1) ?? latest);
@@ -93,7 +95,6 @@
     <h1 class="cfp-display">{t('net_worth.title')}</h1>
     <dl class="cfp-meta">
       <div><dt>{t('net_worth.as_of')}</dt><dd>{formatDate(asOf)}</dd></div>
-      <div><dt>{t('net_worth.accounts')}</dt><dd>{recorded.length}</dd></div>
     </dl>
   </div>
   {#if months.length}
@@ -122,14 +123,12 @@
   </div>
   {#if shown.length}
     <div>
-      <span class="cfp-label">{t('net_worth.change')}</span>
+      <span class="cfp-label">{t('net_worth.change')} {over}</span>
       <Amount cents={sum((p) => p.change)} change size="lg" whole />
-      <span class="cfp-caption">{period}</span>
     </div>
     <div>
-      <span class="cfp-label">{t('chart.saved_invested')}</span>
+      <span class="cfp-label">{t('chart.saved_invested')} {over}</span>
       <Amount cents={sum(invested)} size="lg" whole />
-      <span class="cfp-caption">{period}</span>
     </div>
   {/if}
 </div>
@@ -142,41 +141,41 @@
   <section class="cfp-panel sheet">
     <header>
       <h2 class="cfp-heading">{t('net_worth.accounts')}</h2>
-      <span class="cfp-caption">{t('net_worth.accounts_caption')}</span>
+      {#if recorded.some((l) => l.account.share_pct !== 100)}<span class="cfp-caption">{t('net_worth.accounts_caption')}</span>{/if}
     </header>
-    {#if trail.length > 1}<AccountHistory points={trail} accounts={ordered} />{/if}
-    <table class="cfp-sheet">
-      <thead>
-        <tr class="hdr">
-          <th>{t('col.account')}</th>
-          <th class="r">{t('col.share')}</th>
-          <th class="r">{t('col.balance')}{#if past && end}{` · ${formatMonthYear(end.to)}`}{/if}</th>
-          {#if start}<th class="r">{t('col.change')}</th>{/if}
-        </tr>
-      </thead>
-      <tbody>
-        {#each groups as g (g.label)}
-          {@const lines = recorded.filter((l) => g.kinds.includes(l.account.kind))}
-          {#if lines.length}
-            <tr class="grp"><td colspan="5">{t(g.label)}</td></tr>
-            {#each lines as l (l.account.id)}
-              {@const id = l.account.id}
-              <tr>
-                <td><Swatch colour={l.account.colour} />{accountName(id, l.account.name)}</td>
-                <td class="r cfp-num">{l.account.share_pct}%</td>
-                <td class="r"><Amount cents={valueAt(end, id) ?? null} /></td>
-                {#if start}<td class="r"><Amount cents={changeOf(id)} change /></td>{/if}
-              </tr>
-            {/each}
-          {/if}
-        {/each}
-        <tr class="total">
-          <td colspan="2">{t('net_worth.title')}</td>
-          <td class="r"><Amount cents={end?.net_worth ?? nw.net_worth.cents} /></td>
-          {#if start && end}<td class="r"><Amount cents={end.net_worth - start.net_worth} change /></td>{/if}
-        </tr>
-      </tbody>
-    </table>
+    <div class="side">
+      {#if trail.length > 1}<AccountHistory points={trail} accounts={ordered} />{/if}
+      <table class="cfp-sheet tight">
+        <thead>
+          <tr class="hdr">
+            <th>{t('col.account')}</th>
+            <th class="r">{t('col.balance')}{#if past && end}{` · ${formatMonthYear(end.to)}`}{/if}</th>
+            {#if start}<th class="r">{t('col.change')}</th>{/if}
+          </tr>
+        </thead>
+        <tbody>
+          {#each groups as g (g.label)}
+            {@const lines = recorded.filter((l) => g.kinds.includes(l.account.kind))}
+            {#if lines.length}
+              <tr class="grp"><td colspan="3">{t(g.label)}</td></tr>
+              {#each lines as l (l.account.id)}
+                {@const id = l.account.id}
+                <tr>
+                  <td><Swatch colour={l.account.colour} />{accountName(id, l.account.name)}{#if l.account.share_pct !== 100}<span class="cfp-caption"> · {l.account.share_pct}%</span>{/if}</td>
+                  <td class="r"><Amount cents={valueAt(end, id) ?? null} whole /></td>
+                  {#if start}<td class="r"><Amount cents={changeOf(id)} change whole /></td>{/if}
+                </tr>
+              {/each}
+            {/if}
+          {/each}
+          <tr class="total">
+            <td><i class="line"></i>{t('net_worth.title')}</td>
+            <td class="r"><Amount cents={end?.net_worth ?? nw.net_worth.cents} whole /></td>
+            {#if start && end}<td class="r"><Amount cents={end.net_worth - start.net_worth} change whole /></td>{/if}
+          </tr>
+        </tbody>
+      </table>
+    </div>
   </section>
 {:else}
   <div class="cfp-note">{t('net_worth.empty')}</div>
@@ -217,6 +216,18 @@
   .range { width: auto; padding-right: var(--space-6); }
   .sheet {
     overflow: hidden;
+  }
+  /* The chart and the accounts next to each other; stacked in a narrow window. */
+  .side { display: grid; grid-template-columns: minmax(0, 1fr) minmax(380px, 42%); align-items: stretch; }
+  .side > :global(.plot) { border-right: 1px solid var(--rule); }
+  .side > table:only-child { grid-column: 1 / -1; }
+  .tight { align-self: start; }
+  .tight td, .tight th { height: 30px; padding-top: var(--space-1); padding-bottom: var(--space-1); }
+  .tight tr.grp td { height: 24px; }
+  .line { display: inline-block; width: 14px; border-top: 2px solid var(--ink); margin-right: var(--space-2); vertical-align: 4px; }
+  @media (max-width: 1150px) {
+    .side { grid-template-columns: minmax(0, 1fr); }
+    .side > :global(.plot) { border-right: 0; border-bottom: 1px solid var(--rule); }
   }
   .nowrap {
     white-space: nowrap;

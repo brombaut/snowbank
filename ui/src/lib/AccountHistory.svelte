@@ -1,7 +1,7 @@
 <!-- Each account's value at every month end in the range, stacked: assets
      above zero and liabilities below, in each account's colour, with net
-     worth as an ink line. Bands tall enough are named at their right end;
-     the sheet under the chart keys the rest by swatch. Hovering shows a rule
+     worth as an ink line. The sheet beside the chart names the bands by
+     swatch. Hovering shows a rule
      at the nearest month end and a box with each account's value there
      (docs/design/screens/NetWorth). -->
 <script lang="ts">
@@ -17,11 +17,10 @@
   let { points, accounts }: { points: HistoryPoint[]; accounts: Account[] } = $props();
 
   const LEFT = 56;
-  const RIGHT = 180;
+  const RIGHT = 20;
   const TOP = 16;
   const BOTTOM = 28;
-  const HEIGHT = 320;
-  const GAP = 16;
+  const HEIGHT = 360;
 
   const valueOf = (p: HistoryPoint, id: number) => p.accounts.find((v) => v.account_id === id)?.value ?? 0;
   const debt = (a: Account) => a.kind === 'loan' || a.kind === 'credit_card';
@@ -52,23 +51,6 @@
     const [a, b] = [date(points[0].to).getTime(), date(points.at(-1)!.to).getTime()];
     return LEFT + (b === a ? 0 : ((date(points[i].to).getTime() - a) / (b - a)) * (width - LEFT - RIGHT));
   };
-
-  /** Names at the right end, in the middle of each band tall enough, never closer than GAP. */
-  const labels = $derived.by(() => {
-    const last = points.at(-1);
-    if (!last) return [];
-    let up = 0;
-    let down = 0;
-    const bands = shown.map((a) => {
-      const v = valueOf(last, a.id);
-      const [from, to] = v >= 0 ? [up, (up += v)] : [down, (down += v)];
-      return { a, y: yOf((from + to) / 2), h: Math.abs(yOf(from) - yOf(to)) };
-    }).filter((b) => b.h >= 12);
-    // The net worth name sits just above its line, so it holds the first place.
-    const kept: { a?: Account; y: number }[] = [{ y: yOf(last.net_worth) - 10 }];
-    for (const b of bands.sort((x, y) => x.y - y.y)) if (b.y - kept.at(-1)!.y >= GAP) kept.push(b);
-    return kept.slice(1) as { a: Account; y: number }[];
-  });
 
   let hover = $state<number | null>(null);
   function onmove(e: PointerEvent) {
@@ -118,14 +100,6 @@
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="plot" bind:clientWidth={width} onpointermove={onmove} onpointerleave={() => (hover = null)}>
   <Chart {plot} height={HEIGHT} label={t('net_worth.accounts')} />
-  {#if width && points.length > 1}
-    <ul class="names" aria-hidden="true">
-      <li class="nw" style:top="{yOf(points.at(-1)!.net_worth) - 18}px" style:left="{width - RIGHT + 12}px"><i class="line"></i>{t('chart.net_worth')}</li>
-      {#each labels as l (l.a.id)}
-        <li style:top="{l.y}px" style:left="{width - RIGHT + 12}px"><Swatch colour={l.a.colour} />{l.a.name}</li>
-      {/each}
-    </ul>
-  {/if}
   {#if hover != null}
     {@const p = points[hover]}
     <div class="rule" style:left="{xOf(hover)}px" style:top="{TOP}px" style:height="{HEIGHT - TOP - BOTTOM}px"></div>
@@ -145,11 +119,8 @@
 </div>
 
 <style>
-  .plot { position: relative; padding: var(--space-4) 0 var(--space-3); border-bottom: 1px solid var(--rule); }
+  .plot { position: relative; padding: var(--space-4) 0 var(--space-3); }
   .plot :global(.chart) { position: relative; }
-  .names { position: absolute; inset: var(--space-4) 0 auto 0; margin: 0; padding: 0; list-style: none; pointer-events: none; }
-  .names li { position: absolute; transform: translateY(-50%); display: flex; align-items: center; font-size: 12px; line-height: 1; color: var(--ink-2); white-space: nowrap; max-width: 168px; overflow: hidden; text-overflow: ellipsis; }
-  .names li.nw { color: var(--ink); font-weight: 600; transform: none; }
   .line { display: inline-block; flex: none; width: 14px; height: 0; border-top: 2px solid var(--ink); margin-right: var(--space-2); vertical-align: 4px; }
   .rule { position: absolute; margin-top: var(--space-4); width: 0; border-left: 1px dashed var(--ink-2); pointer-events: none; z-index: 1; }
   .ring { position: absolute; margin-top: var(--space-4); width: 10px; height: 10px; border-radius: 50%; background: var(--sheet); border: 2px solid var(--ink); transform: translate(-50%, -50%); pointer-events: none; z-index: 1; }
