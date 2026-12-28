@@ -57,12 +57,13 @@ move items between the other lists as plans change.
 | 27 Dec 2026 | Beta trimmed: category targets moved to 1.1; earned income from pay, quarter and custom ranges, and tags moved to later. Left: a searchable expense list, one-off expenses and the final check |
 | 27 Dec 2026 | Expense search across all dates by note, category, account, amount or year, with the number found and their total; the expense list sorts by any column |
 | 27 Dec 2026 | One-off expenses: marked one by one, or everything in a category or search at once; counted in what was spent, shown as their own part of the chart, and left out of averages and comparisons; kept in the CSV layout |
+| 27 Dec 2026 | Beta's "done when" test passes: a made-up year of expenses and pay imported with its odd rows flagged, undone and imported again, with spending, invested and savings rate matching a hand calculation. The walkthrough and two months of real use are left |
 
 **Now**: Alpha in real use. Real net worth data goes in, and feedback is
 fixed as it comes.
 
 **Next**
-- The rest of Beta: the final check, with the user's walkthrough.
+- The rest of Beta: the user's walkthrough, and two months of real use.
 - The tax engine, built and tested on its own while Beta is underway.
 
 **Later**
