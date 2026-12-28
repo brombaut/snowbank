@@ -179,6 +179,232 @@
         }
       }
     },
+    "/api/bills": {
+      "get": {
+        "tags": [
+          "bills"
+        ],
+        "summary": "Recurring bills, and ones the recorded expenses suggest.",
+        "operationId": "list_bills",
+        "parameters": [
+          {
+            "name": "as_of",
+            "in": "query",
+            "description": "Today. Defaults to the actual date.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Bills"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "bills"
+        ],
+        "summary": "Adds a recurring bill.",
+        "operationId": "add_bill",
+        "parameters": [
+          {
+            "name": "as_of",
+            "in": "query",
+            "description": "Today. Defaults to the actual date.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "date"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BillEntry"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Bill"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/bills/fill": {
+      "post": {
+        "tags": [
+          "bills"
+        ],
+        "summary": "Records an expense for every bill that has come due, to be confirmed. A\nmonth that already has the expense (same category and note) isn't given a\nsecond one. Doing it again changes nothing.",
+        "operationId": "fill_bills",
+        "parameters": [
+          {
+            "name": "as_of",
+            "in": "query",
+            "description": "Today. Defaults to the actual date.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Filled"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/bills/{id}": {
+      "put": {
+        "tags": [
+          "bills"
+        ],
+        "summary": "Replaces a bill. The expenses it already filled in don't change.",
+        "operationId": "update_bill",
+        "parameters": [
+          {
+            "name": "as_of",
+            "in": "query",
+            "description": "Today. Defaults to the actual date.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "date"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BillEntry"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Bill"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "bills"
+        ],
+        "summary": "Deletes a bill. The expenses it filled in stay.",
+        "operationId": "delete_bill",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/cash-flow": {
       "get": {
         "tags": [
@@ -372,13 +598,13 @@
         "tags": [
           "expenses"
         ],
-        "summary": "Deletes a category. One with expenses needs `move_to`.",
+        "summary": "Deletes a category. One with expenses or bills needs `move_to`.",
         "operationId": "delete_category",
         "parameters": [
           {
             "name": "move_to",
             "in": "query",
-            "description": "Moves the category's expenses to this category first. Required when it has any.",
+            "description": "Moves the category's expenses and bills to this category first. Required when it has any.",
             "required": false,
             "schema": {
               "type": [
@@ -906,7 +1132,7 @@
         "tags": [
           "expenses"
         ],
-        "summary": "Replaces an expense: a note or account left out is removed.",
+        "summary": "Replaces an expense: a note or account left out is removed. Confirms one a\nbill filled in.",
         "operationId": "update_expense",
         "parameters": [
           {
@@ -979,6 +1205,65 @@
         "responses": {
           "204": {
             "description": "Deleted"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/expenses/{id}/confirm": {
+      "post": {
+        "tags": [
+          "bills"
+        ],
+        "summary": "Confirms an expense a bill filled in. Editing one confirms it too.",
+        "operationId": "confirm_expense",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Confirmation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Expense"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
           },
           "404": {
             "content": {
@@ -2414,6 +2699,122 @@
           }
         }
       },
+      "Bill": {
+        "type": "object",
+        "required": [
+          "id",
+          "category_id",
+          "cents",
+          "months",
+          "next"
+        ],
+        "properties": {
+          "account_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The account it is paid from, if recorded."
+          },
+          "category_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "cents": {
+            "$ref": "#/components/schemas/Cents",
+            "description": "The amount to fill in: the last one confirmed."
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "months": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Months from one to the next: 1 for monthly, 12 for yearly.",
+            "minimum": 0
+          },
+          "next": {
+            "type": "string",
+            "format": "date",
+            "description": "The next date it is filled in."
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "BillEntry": {
+        "type": "object",
+        "required": [
+          "category_id",
+          "cents",
+          "months",
+          "next"
+        ],
+        "properties": {
+          "account_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The account it is paid from."
+          },
+          "category_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "cents": {
+            "$ref": "#/components/schemas/Cents",
+            "description": "More than zero."
+          },
+          "months": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Months from one to the next, 1 to 12.",
+            "minimum": 0
+          },
+          "next": {
+            "type": "string",
+            "format": "date",
+            "description": "The next date to fill in, at most a year ago."
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "Bills": {
+        "type": "object",
+        "required": [
+          "bills",
+          "suggested"
+        ],
+        "properties": {
+          "bills": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Bill"
+            },
+            "description": "The next one due first."
+          },
+          "suggested": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SuggestedBill"
+            },
+            "description": "Fixed costs recorded each month that no bill covers yet."
+          }
+        }
+      },
       "CashFlow": {
         "type": "object",
         "required": [
@@ -2732,6 +3133,22 @@
           "monthly"
         ]
       },
+      "Confirmation": {
+        "type": "object",
+        "properties": {
+          "cents": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Cents",
+                "description": "The actual amount, if it isn't the one filled in. The bill's next ones use it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "ContributionMonth": {
         "type": "object",
         "required": [
@@ -2875,7 +3292,8 @@
           "id",
           "date",
           "cents",
-          "category_id"
+          "category_id",
+          "confirmed"
         ],
         "properties": {
           "account_id": {
@@ -2886,6 +3304,14 @@
             "format": "int64",
             "description": "The account it was paid from, if recorded. Its balance isn't changed."
           },
+          "bill_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The recurring bill it was recorded for, if any."
+          },
           "category_id": {
             "type": "integer",
             "format": "int64"
@@ -2893,6 +3319,10 @@
           "cents": {
             "$ref": "#/components/schemas/Cents",
             "description": "The user's cost. Negative for a refund."
+          },
+          "confirmed": {
+            "type": "boolean",
+            "description": "False for one a bill filled in, until the user confirms or edits it."
           },
           "date": {
             "type": "string",
@@ -2993,6 +3423,7 @@
           "pace_assumptions",
           "categories",
           "expenses",
+          "bills",
           "pay"
         ],
         "properties": {
@@ -3000,6 +3431,12 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/Account"
+            }
+          },
+          "bills": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Bill"
             }
           },
           "categories": {
@@ -3115,6 +3552,19 @@
                 "type": "null"
               }
             ]
+          }
+        }
+      },
+      "Filled": {
+        "type": "object",
+        "required": [
+          "filled"
+        ],
+        "properties": {
+          "filled": {
+            "type": "integer",
+            "description": "Expenses recorded, to be confirmed.",
+            "minimum": 0
           }
         }
       },
@@ -4753,7 +5203,8 @@
         "enum": [
           "zero",
           "repeat",
-          "recorded"
+          "recorded",
+          "bill"
         ]
       },
       "Runway": {
@@ -5129,6 +5580,47 @@
           "to": {
             "type": "string",
             "format": "date"
+          }
+        }
+      },
+      "SuggestedBill": {
+        "type": "object",
+        "description": "A bill the expenses look like they have.",
+        "required": [
+          "category_id",
+          "cents",
+          "months",
+          "next"
+        ],
+        "properties": {
+          "account_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "category_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "cents": {
+            "$ref": "#/components/schemas/Cents"
+          },
+          "months": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "next": {
+            "type": "string",
+            "format": "date"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },

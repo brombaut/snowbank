@@ -1,17 +1,20 @@
 <script lang="ts">
-  import { addExpense, deleteExpense, getCategories, getExpenses, getSpending, updateExpense, type Category, type Expense, type ExpenseEntry, type Spending } from '../api';
+  import { addExpense, deleteExpense, fillBills, getBills, getCategories, getExpenses, getSpending, updateExpense, type Bills, type Category, type Expense, type ExpenseEntry, type Spending } from '../api';
   import { byGroup } from '../categories';
   import { data, run } from '../data.svelte';
   import { formatAmount, formatDate, formatMonthYear, t } from '../i18n';
   import Amount from '../lib/Amount.svelte';
+  import BillSheet from '../lib/BillSheet.svelte';
   import CategorySheet from '../lib/CategorySheet.svelte';
   import ExpenseForm from '../lib/ExpenseForm.svelte';
   import SpendingComparison from '../lib/SpendingComparison.svelte';
   import SpendingSummary from '../lib/SpendingSummary.svelte';
+  import ToConfirm from '../lib/ToConfirm.svelte';
 
-  let view = $state<'expenses' | 'categories'>('expenses');
+  let view = $state<'expenses' | 'bills' | 'categories'>('expenses');
   let expenses = $state.raw<Expense[]>([]);
   let categories = $state.raw<Category[]>([]);
+  let bills = $state.raw<Bills>({ bills: [], suggested: [] });
   let loaded = $state(false);
 
   /** What the dates start with: '' for all, '2026' or '2026-11'. */
@@ -19,14 +22,18 @@
   /** 'all', 'g:Food' for a group, or a category id. */
   let filter = $state('all');
   let adding = $state(false);
-  let editing = $state<number | null>(null);
-  let deleting = $state<number | null>(null);
+  /** Ids added while the form is open. */
+  let added = $state.raw<number[]>([]);
+  /** The list and id of the row being edited or deleted. */
+  let editing = $state<string | null>(null);
+  let deleting = $state<string | null>(null);
 
   /** The latest month with expenses, which come newest first. */
   const latest = () => expenses[0]?.date.slice(0, 7) ?? '';
 
   async function load() {
-    [categories, expenses] = await Promise.all([getCategories(), getExpenses()]);
+    await fillBills();
+    [categories, expenses, bills] = await Promise.all([getCategories(), getExpenses(), getBills()]);
   }
 
   // Opens on the latest month with expenses.
@@ -63,6 +70,8 @@
 
   const inFilter = (id: number) => filter === 'all' || filter === String(id) || filter === `g:${byId.get(id)?.group}`;
   const shown = $derived(expenses.filter((e) => e.date.startsWith(period) && inFilter(e.category_id)));
+  const fresh = $derived(added.flatMap((id) => expenses.find((e) => e.id === id) ?? []));
+  const unconfirmed = $derived(expenses.filter((e) => !e.confirmed));
   const signed = (cents: number) => (cents < 0 ? '-' : '') + formatAmount(cents);
 
   // A period with nothing left falls back to the latest month, a category that
@@ -114,7 +123,10 @@
   }
 
   async function add(e: ExpenseEntry) {
-    const ok = await act(() => addExpense(e));
+    const ok = await act(async () => {
+      const { id } = await addExpense(e);
+      added = [id, ...added];
+    });
     if (ok) reveal(e);
     return ok;
   }
@@ -128,6 +140,50 @@
     return ok;
   }
 </script>
+
+<!-- `where` tells apart an expense shown in two lists. -->
+{#snippet rows(list: Expense[], where: string)}
+    {#each list as e (e.id)}
+      {@const key = `${where} ${e.id}`}
+      {@const c = byId.get(e.category_id)}
+      {#if editing === key}
+        <tr class="sel">
+          <td colspan="5">
+            <ExpenseForm expense={e} {categories} history={expenses} save={(x) => update(e.id, x)} close={() => (editing = null)}
+              remove={() => ([editing, deleting] = [null, key])} />
+          </td>
+        </tr>
+      {:else if deleting === key}
+        <tr class="err">
+          <td colspan="4">{t('expenses.delete_confirm', { category: c?.name ?? '', amount: signed(e.cents), date: formatDate(e.date) })}</td>
+          <td class="r nowrap">
+            <button class="cfp-btn" type="button" onclick={() => act(() => deleteExpense(e.id)).then((ok) => ok && (deleting = null))}>{t('expenses.delete_yes')}</button>
+            <button class="cfp-btn quiet" type="button" onclick={() => (deleting = null)}>{t('accounts.cancel')}</button>
+          </td>
+        </tr>
+      {:else}
+        <tr>
+          <td class="nowrap">{formatDate(e.date)}</td>
+          <td>
+            <span class="group">{c?.group} →</span> {c?.name}{#if !e.confirmed}<span class="cfp-caption">, {t('bills.to_confirm')}</span>{/if}
+            <button class="cfp-btn quiet small" type="button" onclick={() => ([editing, deleting] = [key, null])}>{t('accounts.edit')}</button>
+          </td>
+          <td class="note">{e.note ?? ''}</td>
+          <td>{accountName(e.account_id)}</td>
+          <td class="r"><Amount cents={e.cents} /></td>
+        </tr>
+      {/if}
+    {/each}
+{/snippet}
+
+{#snippet head()}
+  <thead>
+    <tr class="hdr">
+      <th>{t('expenses.date')}</th><th>{t('expenses.category')}</th><th>{t('expenses.note')}</th>
+      <th>{t('expenses.account')}</th><th class="r">{t('expenses.amount')}</th>
+    </tr>
+  </thead>
+{/snippet}
 
 <header class="cfp-pagehead">
   <div>
@@ -155,16 +211,31 @@
       </select>
     {/if}
     <div class="views">
-      {#each ['expenses', 'categories'] as const as v (v)}
+      {#each ['expenses', 'bills', 'categories'] as const as v (v)}
         <button class="cfp-btn" class:on={view === v} type="button" aria-pressed={view === v} onclick={() => (view = v)}>{t(`expenses.view.${v}`)}</button>
       {/each}
     </div>
+    {#if view === 'expenses' && !adding}
+      <button class="cfp-btn primary" type="button" onclick={() => ([adding, editing, deleting] = [true, null, null])}>{t('expenses.add')}</button>
+    {/if}
   </div>
 </header>
 
 {#if loaded && view === 'categories'}
   <CategorySheet {categories} {counts} {act} />
+{:else if loaded && view === 'bills'}
+  <BillSheet {bills} {categories} {byId} {act} />
 {:else if loaded}
+  {#if adding}
+    <section class="cfp-panel sheet">
+      <header><h2 class="cfp-heading">{t('expenses.new')}</h2>
+        <button class="cfp-btn quiet" type="button" onclick={() => ([adding, added] = [false, []])}>{t('expenses.done')}</button>
+      </header>
+      <div class="entry"><ExpenseForm {categories} history={expenses} save={add} /></div>
+      {#if fresh.length}<table class="cfp-sheet">{@render head()}<tbody>{@render rows(fresh, 'new')}</tbody></table>{/if}
+    </section>
+  {/if}
+  {#if unconfirmed.length}<ToConfirm expenses={unconfirmed} {byId} {act} />{/if}
   {#if report}
     <SpendingSummary {report} {period} choose={(p) => (period = p)} {ranges} bind:months={months_shown} />
     {#if !/^\d+$/.test(filter)}
@@ -174,54 +245,12 @@
   <section class="cfp-panel sheet">
     <header><h2 class="cfp-heading">{t('expenses.title')}</h2><span class="cfp-num">{shown.length}</span></header>
     <table class="cfp-sheet">
-      <thead>
-        <tr class="hdr">
-          <th>{t('expenses.date')}</th><th>{t('expenses.category')}</th><th>{t('expenses.note')}</th>
-          <th>{t('expenses.account')}</th><th class="r">{t('expenses.amount')}</th>
-        </tr>
-      </thead>
+      {@render head()}
       <tbody>
-        <tr class="add" class:open={adding}>
-          <td colspan="5">
-            {#if adding}
-              <ExpenseForm {categories} save={add} close={() => (adding = false)} />
-            {:else}
-              <button class="cfp-btn quiet" type="button" onclick={() => ([adding, editing, deleting] = [true, null, null])}>+ {t('expenses.add')}</button>
-            {/if}
-          </td>
-        </tr>
-        {#each shown as e (e.id)}
-          {@const c = byId.get(e.category_id)}
-          {#if editing === e.id}
-            <tr class="sel">
-              <td colspan="5">
-                <ExpenseForm expense={e} {categories} save={(x) => update(e.id, x)} close={() => (editing = null)}
-                  remove={() => ([editing, deleting] = [null, e.id])} />
-              </td>
-            </tr>
-          {:else if deleting === e.id}
-            <tr class="err">
-              <td colspan="4">{t('expenses.delete_confirm', { category: c?.name ?? '', amount: signed(e.cents), date: formatDate(e.date) })}</td>
-              <td class="r nowrap">
-                <button class="cfp-btn" type="button" onclick={() => act(() => deleteExpense(e.id)).then((ok) => ok && (deleting = null))}>{t('expenses.delete_yes')}</button>
-                <button class="cfp-btn quiet" type="button" onclick={() => (deleting = null)}>{t('accounts.cancel')}</button>
-              </td>
-            </tr>
-          {:else}
-            <tr>
-              <td class="nowrap">{formatDate(e.date)}</td>
-              <td>
-                <span class="group">{c?.group} →</span> {c?.name}
-                <button class="cfp-btn quiet small" type="button" onclick={() => ([adding, editing, deleting] = [false, e.id, null])}>{t('accounts.edit')}</button>
-              </td>
-              <td class="note">{e.note ?? ''}</td>
-              <td>{accountName(e.account_id)}</td>
-              <td class="r"><Amount cents={e.cents} /></td>
-            </tr>
-          {/if}
-        {:else}
+        {@render rows(shown, 'list')}
+        {#if !shown.length}
           <tr><td colspan="5" class="cfp-caption">{t('expenses.empty')}</td></tr>
-        {/each}
+        {/if}
       </tbody>
     </table>
   </section>
@@ -249,8 +278,8 @@
     background: var(--ice-tint);
     color: var(--ice);
   }
-  .add.open td {
-    background: var(--paper);
+  .entry {
+    padding: var(--space-3) var(--space-4);
   }
   .group {
     color: var(--ink-3);

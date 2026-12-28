@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { getCashFlow, kinds, type CashFlow, type Flow } from '../api';
+  import { fillBills, getCashFlow, kinds, type CashFlow, type Flow } from '../api';
   import { data } from '../data.svelte';
   import { formatAxis, formatHeadline, formatMonthYear, formatSpan, t, type Key } from '../i18n';
   import Amount from '../lib/Amount.svelte';
@@ -13,9 +13,13 @@
   let loaded = $state(false);
   let r = $state.raw<CashFlow | null>(null);
 
+  /** Bills that have come due count as spent; recorded once, before the first figures. */
+  const filled = fillBills();
+
   $effect(() => {
     let current = true;
-    getCashFlow(period, count).then(
+    const [p, n] = [period, count];
+    filled.then(() => getCashFlow(p, n)).then(
       (x) => {
         if (!current) return;
         [r, loaded] = [x, true];

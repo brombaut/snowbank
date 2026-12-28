@@ -52,6 +52,8 @@ move items between the other lists as plans change.
 | 25 Dec 2026 | Expenses chart: 1, 2, 3 or 5 years or all, one bar per month, with the average over the months shown |
 | 26 Dec 2026 | Milestones page, looking back only: investments over time with each round amount reached, how long each took, and how much was put in and how much was market growth; milestones and their projected dates removed from Investing pace |
 | 26 Dec 2026 | Cash flow page: savings rate, invested, take-home, spent and left over for a month or year, compared with the one before and the average; take-home and spending as lines, savings rate as its own, and a sheet by month with invested by account type |
+| 27 Dec 2026 | Faster expense entry: a form at the top of Expenses for one after another, where a note used before brings its category and the categories used most are one click |
+| 27 Dec 2026 | Recurring bills: recorded on their date, to confirm as they are or at another amount, without doubling an expense entered or imported for the month; suggested from the fixed costs recorded each month |
 
 **Now**: Alpha in real use. Real net worth data goes in, and feedback is
 fixed as it comes.

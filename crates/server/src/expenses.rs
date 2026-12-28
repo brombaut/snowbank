@@ -126,11 +126,11 @@ pub(crate) async fn rename_group(State(s): State<AppState>, body: Result<Json<Gr
 
 #[derive(Deserialize, IntoParams)]
 pub(crate) struct DeleteCategoryQuery {
-    /// Moves the category's expenses to this category first. Required when it has any.
+    /// Moves the category's expenses and bills to this category first. Required when it has any.
     move_to: Option<i64>,
 }
 
-/// Deletes a category. One with expenses needs `move_to`.
+/// Deletes a category. One with expenses or bills needs `move_to`.
 #[utoipa::path(delete, path = "/api/categories/{id}", params(DeleteCategoryQuery), responses(
     (status = 204, description = "Deleted"), (status = 400, body = ErrorBody), (status = 404, body = ErrorBody)))]
 pub(crate) async fn delete_category(State(s): State<AppState>, Path(id): Path<i64>, Query(q): Query<DeleteCategoryQuery>) -> ApiResult<StatusCode> {
@@ -142,10 +142,11 @@ pub(crate) async fn delete_category(State(s): State<AppState>, Path(id): Path<i6
         Some(to) if !all.iter().any(|c| c.id == to) => return Err(bad(format!("No category with id {to}."))),
         Some(_) => {}
         None => {
-            let n = store.category_expenses(id)?;
-            if n > 0 {
-                let count = if n == 1 { "1 expense".to_owned() } else { format!("{n} expenses") };
-                return Err(bad(format!("{} has {count}. Choose a category to move them to.", c.name)));
+            let count = |n: i64, what: &str| (n > 0).then(|| format!("{n} {what}{}", if n == 1 { "" } else { "s" }));
+            let (expenses, bills) = store.category_uses(id)?;
+            let uses: Vec<String> = [count(expenses, "expense"), count(bills, "bill")].into_iter().flatten().collect();
+            if !uses.is_empty() {
+                return Err(bad(format!("{} has {}. Choose a category to move them to.", c.name, uses.join(" and "))));
             }
         }
     }
@@ -175,16 +176,16 @@ pub(crate) async fn list_expenses(State(s): State<AppState>, Query(q): Query<Exp
 
 #[derive(Deserialize, ToSchema)]
 pub(crate) struct ExpenseEntry {
-    date: NaiveDate,
+    pub(crate) date: NaiveDate,
     /// The user's cost. Negative for a refund.
-    cents: Cents,
-    category_id: i64,
-    note: Option<String>,
+    pub(crate) cents: Cents,
+    pub(crate) category_id: i64,
+    pub(crate) note: Option<String>,
     /// The account it was paid from. Its balance isn't changed.
-    account_id: Option<i64>,
+    pub(crate) account_id: Option<i64>,
 }
 
-fn check_expense(store: &Store, id: i64, b: ExpenseEntry) -> ApiResult<Expense> {
+pub(crate) fn check_expense(store: &Store, id: i64, b: ExpenseEntry) -> ApiResult<Expense> {
     if !store.categories()?.iter().any(|c| c.id == b.category_id) {
         return Err(bad(format!("No category with id {}.", b.category_id)));
     }
@@ -194,7 +195,7 @@ fn check_expense(store: &Store, id: i64, b: ExpenseEntry) -> ApiResult<Expense> 
         return Err(bad(format!("No account with id {a}.")));
     }
     let note = b.note.map(|n| n.trim().to_owned()).filter(|n| !n.is_empty());
-    Ok(Expense { id, date: b.date, cents: b.cents, category_id: b.category_id, note, account_id: b.account_id })
+    Ok(Expense { id, date: b.date, cents: b.cents, category_id: b.category_id, note, account_id: b.account_id, bill_id: None, confirmed: true })
 }
 
 /// Adds an expense.
@@ -207,7 +208,8 @@ pub(crate) async fn add_expense(State(s): State<AppState>, body: Result<Json<Exp
     Ok((StatusCode::CREATED, Json(e)))
 }
 
-/// Replaces an expense: a note or account left out is removed.
+/// Replaces an expense: a note or account left out is removed. Confirms one a
+/// bill filled in.
 #[utoipa::path(put, path = "/api/expenses/{id}", request_body = ExpenseEntry, responses(
     (status = 200, body = Expense), (status = 400, body = ErrorBody), (status = 404, body = ErrorBody)))]
 pub(crate) async fn update_expense(
@@ -216,9 +218,11 @@ pub(crate) async fn update_expense(
     body: Result<Json<ExpenseEntry>, JsonRejection>,
 ) -> ApiResult<Json<Expense>> {
     let Json(b) = body?;
-    let store = s.lock().unwrap();
-    let e = check_expense(&store, id, b)?;
-    if store.update_expense(&e)? { Ok(Json(e)) } else { Err(not_found(format!("No expense with id {id}."))) }
+    let mut store = s.lock().unwrap();
+    let mut e = check_expense(&store, id, b)?;
+    e.bill_id = store.expense(id)?.ok_or_else(|| not_found(format!("No expense with id {id}.")))?.bill_id;
+    store.update_expense(&e)?;
+    Ok(Json(e))
 }
 
 /// Deletes an expense.
@@ -273,6 +277,8 @@ enum RowFlag {
     Repeat,
     /// Exactly the same as an expense already recorded.
     Recorded,
+    /// A bill filled in this month's already (same category and note), and it isn't confirmed.
+    Bill,
 }
 
 /// Imports a file in the expenses layout, or previews it.
@@ -283,7 +289,11 @@ pub(crate) fn import_expenses(store: &mut Store, text: &str, q: ImportQuery) -> 
         return Err(bad("The file has no expenses."));
     }
     let key = |e: &Expense| (e.date, e.cents, e.category_id, e.note.clone(), e.account_id);
-    let recorded: HashSet<_> = store.expenses(None, None, None)?.iter().map(key).collect();
+    let before = store.expenses(None, None, None)?;
+    let recorded: HashSet<_> = before.iter().map(key).collect();
+    let bills = store.bills()?;
+    let filled: Vec<&Expense> = before.iter().filter(|e| !e.confirmed).collect();
+    let by_bill = |e: &Expense| filled.iter().any(|f| bills.iter().any(|b| f.bill_id == Some(b.id) && b.matches(e, f.date)));
     let by_id: HashMap<i64, &Category> = categories.iter().chain(&parsed.new_categories).map(|c| (c.id, c)).collect();
     let mut seen = HashSet::new();
     let mut rows = vec![];
@@ -294,6 +304,8 @@ pub(crate) fn import_expenses(store: &mut Store, text: &str, q: ImportQuery) -> 
         }
         if recorded.contains(&key(e)) {
             reasons.push(RowFlag::Recorded);
+        } else if by_bill(e) {
+            reasons.push(RowFlag::Bill);
         }
         if !seen.insert(key(e)) {
             reasons.push(RowFlag::Repeat);

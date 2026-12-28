@@ -1,6 +1,7 @@
 html, body { height: 100%; margin: 0; }
 #app { height: 100%; }
 a.cfp-btn { text-decoration: none; }
+.cfp-btn { white-space: nowrap; }
 
 /* Compared with before or the average: better in green, worse in red; the text says which. */
 .is-less, .is-good { color: var(--less-spent); }

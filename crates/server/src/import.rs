@@ -327,7 +327,7 @@ pub fn expenses(text: &str, accounts: &[Account], categories: &[Category]) -> Re
             new.fixed = fixed;
         }
         let note = (!note.is_empty()).then(|| note.to_owned());
-        out.expenses.push((row, Expense { id: 0, date, cents, category_id, note, account_id }));
+        out.expenses.push((row, Expense { id: 0, date, cents, category_id, note, account_id, bill_id: None, confirmed: true }));
     }
     if !unknown.is_empty() {
         return Err(format!("These accounts aren't in Snowbank: {}. Add them first, or leave the account blank.", unknown.join(", ")));

@@ -93,9 +93,10 @@ date,amount,group,category,note,type,account
 - An expense known only by its month (a monthly bill, say) can be dated
   the 1st.
 - The preview lists the categories to be added and the rows worth a look:
-  a zero amount, an exact repeat of an earlier row, or an exact match of
-  an expense already recorded. They are all imported: to leave one out,
-  remove it from the file.
+  a zero amount, an exact repeat of an earlier row, an exact match of
+  an expense already recorded, or one a recurring bill has filled in for
+  that month and you haven't confirmed. They are all imported: to leave
+  one out, remove it from the file, or delete the one filled in.
 - Undoing the import deletes its expenses, and the categories it added
   unless another expense uses them.
 

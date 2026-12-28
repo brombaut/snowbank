@@ -144,3 +144,13 @@ export type Flow = S['Flow'];
 /** `period`: '2026-11' or '2026'; '' for the last month that is over. */
 export const getCashFlow = (period: string, months: number) =>
   call<CashFlow | null>('GET', `/api/cash-flow?${new URLSearchParams({ ...(period && { period }), months: String(months) })}`);
+
+export type Bills = S['Bills'];
+export type BillEntry = S['BillEntry'];
+export const getBills = () => call<Bills>('GET', '/api/bills');
+export const addBill = (body: BillEntry) => call<S['Bill']>('POST', '/api/bills', body);
+export const updateBill = (id: number, body: BillEntry) => call<S['Bill']>('PUT', `/api/bills/${id}`, body);
+export const deleteBill = (id: number) => call<void>('DELETE', `/api/bills/${id}`);
+/** Records the bills that have come due, for the pages that show expenses. */
+export const fillBills = () => call<S['Filled']>('POST', '/api/bills/fill');
+export const confirmExpense = (id: number, cents: number) => call<Expense>('POST', `/api/expenses/${id}/confirm`, { cents });

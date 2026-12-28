@@ -4,8 +4,21 @@ use crate::{Result, Store, insert_batch};
 use chrono::NaiveDate;
 use engine::Cents;
 use engine::expenses::{Category, Expense};
-use rusqlite::params;
+use rusqlite::{OptionalExtension, Row, params};
 use std::collections::HashMap;
+
+fn read_expense(r: &Row) -> Result<Expense> {
+    Ok(Expense {
+        id: r.get(0)?,
+        date: r.get(1)?,
+        cents: Cents(r.get(2)?),
+        category_id: r.get(3)?,
+        note: r.get(4)?,
+        account_id: r.get(5)?,
+        bill_id: r.get(6)?,
+        confirmed: r.get(7)?,
+    })
+}
 
 impl Store {
     /// Categories, by group then name.
@@ -40,17 +53,22 @@ impl Store {
         tx.commit()
     }
 
-    /// How many expenses a category has.
-    pub fn category_expenses(&self, id: i64) -> Result<i64> {
-        self.conn.query_row("SELECT count(*) FROM expenses WHERE category_id = ?1", [id], |r| r.get(0))
+    /// How many expenses and recurring bills a category has.
+    pub fn category_uses(&self, id: i64) -> Result<(i64, i64)> {
+        self.conn.query_row(
+            "SELECT (SELECT count(*) FROM expenses WHERE category_id = ?1), (SELECT count(*) FROM bills WHERE category_id = ?1)",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
     }
 
-    /// Deletes a category, first moving its expenses to `move_to` if given.
+    /// Deletes a category, first moving its expenses and bills to `move_to` if given.
     pub fn delete_category(&mut self, id: i64, move_to: Option<i64>) -> Result<()> {
         self.daily_backup()?;
         let tx = self.conn.transaction()?;
         if let Some(to) = move_to {
             tx.execute("UPDATE expenses SET category_id = ?2 WHERE category_id = ?1", [id, to])?;
+            tx.execute("UPDATE bills SET category_id = ?2 WHERE category_id = ?1", [id, to])?;
         }
         tx.execute("DELETE FROM categories WHERE id = ?1", [id])?;
         tx.commit()
@@ -60,21 +78,17 @@ impl Store {
     /// that filter out.
     pub fn expenses(&self, from: Option<NaiveDate>, to: Option<NaiveDate>, category_id: Option<i64>) -> Result<Vec<Expense>> {
         let mut stmt = self.conn.prepare(
-            "SELECT id, date, cents, category_id, note, account_id FROM expenses
+            "SELECT id, date, cents, category_id, note, account_id, bill_id, confirmed FROM expenses
              WHERE (?1 IS NULL OR date >= ?1) AND (?2 IS NULL OR date <= ?2) AND (?3 IS NULL OR category_id = ?3)
              ORDER BY date DESC, id DESC",
         )?;
-        stmt.query_map(params![from, to, category_id], |r| {
-            Ok(Expense {
-                id: r.get(0)?,
-                date: r.get(1)?,
-                cents: Cents(r.get(2)?),
-                category_id: r.get(3)?,
-                note: r.get(4)?,
-                account_id: r.get(5)?,
-            })
-        })?
-        .collect()
+        stmt.query_map(params![from, to, category_id], read_expense)?.collect()
+    }
+
+    pub fn expense(&self, id: i64) -> Result<Option<Expense>> {
+        self.conn
+            .query_row("SELECT id, date, cents, category_id, note, account_id, bill_id, confirmed FROM expenses WHERE id = ?1", [id], read_expense)
+            .optional()
     }
 
     /// Adds an expense; its id is ignored. Returns the new id.
@@ -112,13 +126,25 @@ impl Store {
         Ok(batch)
     }
 
-    /// Replaces an expense. Returns false if there is no such expense.
-    pub fn update_expense(&self, e: &Expense) -> Result<bool> {
+    /// Replaces an expense, which confirms it. If it is the latest a bill
+    /// filled in, the bill's next ones use its amount. Returns false if there
+    /// is no such expense.
+    pub fn update_expense(&mut self, e: &Expense) -> Result<bool> {
         self.daily_backup()?;
-        let n = self.conn.execute(
-            "UPDATE expenses SET date = ?2, cents = ?3, category_id = ?4, note = ?5, account_id = ?6 WHERE id = ?1",
+        let tx = self.conn.transaction()?;
+        if e.cents.0 > 0 {
+            tx.execute(
+                "UPDATE bills SET cents = ?2 WHERE id = (
+                     SELECT bill_id FROM expenses e WHERE id = ?1 AND confirmed = 0
+                     AND NOT EXISTS (SELECT 1 FROM expenses l WHERE l.bill_id = e.bill_id AND l.date > e.date))",
+                params![e.id, e.cents.0],
+            )?;
+        }
+        let n = tx.execute(
+            "UPDATE expenses SET date = ?2, cents = ?3, category_id = ?4, note = ?5, account_id = ?6, confirmed = 1 WHERE id = ?1",
             params![e.id, e.date, e.cents.0, e.category_id, e.note, e.account_id],
         )?;
+        tx.commit()?;
         Ok(n == 1)
     }
 
