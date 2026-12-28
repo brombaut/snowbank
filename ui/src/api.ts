@@ -112,6 +112,7 @@ export const getExpenses = () => call<Expense[]>('GET', '/api/expenses');
 export const addExpense = (body: ExpenseEntry) => call<Expense>('POST', '/api/expenses', body);
 export const updateExpense = (id: number, body: ExpenseEntry) => call<Expense>('PUT', `/api/expenses/${id}`, body);
 export const deleteExpense = (id: number) => call<void>('DELETE', `/api/expenses/${id}`);
+export const markOneOff = (ids: number[], one_off: boolean) => call<void>('POST', '/api/expenses/one-off', { ids, one_off });
 export type Spending = S['Spending'];
 export type Figures = S['Figures'];
 /** `period`: '' for all dates, '2026' or '2026-11'. `filter`: 'all', 'g:Food' or a category id.

@@ -67,7 +67,7 @@ fn check_bill(store: &Store, id: i64, b: BillEntry, today: NaiveDate) -> ApiResu
     if b.next < today - Months::new(12) {
         return Err(bad("The next date can't be more than a year ago."));
     }
-    let e = check_expense(store, 0, ExpenseEntry { date: b.next, cents: b.cents, category_id: b.category_id, note: b.note, account_id: b.account_id })?;
+    let e = check_expense(store, 0, ExpenseEntry { date: b.next, cents: b.cents, category_id: b.category_id, note: b.note, account_id: b.account_id, one_off: false })?;
     Ok(Bill { id, category_id: e.category_id, note: e.note, account_id: e.account_id, cents: e.cents, months: b.months, start: b.next, next: b.next })
 }
 

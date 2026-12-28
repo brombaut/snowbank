@@ -28,7 +28,7 @@ worth, change, savings, room, payoff dates) is calculated from it on
 request. The schema is a documented contract: the migrations in
 [`crates/storage/migrations/`](../crates/storage/migrations/) create it,
 with a comment on every table and column. Its format version is SQLite's
-`user_version` (currently 17).
+`user_version` (currently 18).
 
 | Table | One row per |
 |---|---|
@@ -44,7 +44,7 @@ with a comment on every table and column. Its format version is SQLite's
 | `loan_details` | A loan's rate, payment, frequency and compounding |
 | `pace_assumptions` | Investing pace assumptions the user edited, including how many years the projection runs (one row; empty means the default) |
 | `categories` | Expense category: its group, name, whether it is fixed or variable, and the import it came from, if any. A new database starts with a default set |
-| `expenses` | Expense: date, amount, category, and optionally a note, the account it was paid from, the import it came from, and the bill it was recorded for; `confirmed = 0` for one a bill filled in, until the user confirms or edits it |
+| `expenses` | Expense: date, amount, category, and optionally a note, the account it was paid from, the import it came from, and the bill it was recorded for; `confirmed = 0` for one a bill filled in, until the user confirms or edits it; `one_off = 1` for a cost outside a normal month, left out of averages and comparisons |
 | `bills` | Recurring bill: category, note, account, the amount last confirmed, how many months apart, and the next date to record |
 | `pay` | Pay received, or other income: date, source, gross, taxable benefits, deductions, taxes, take-home, and the import it came from, if any |
 

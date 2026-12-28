@@ -183,6 +183,10 @@ pub(crate) struct ExpenseEntry {
     pub(crate) note: Option<String>,
     /// The account it was paid from. Its balance isn't changed.
     pub(crate) account_id: Option<i64>,
+    /// A cost outside a normal month: left out of averages and comparisons.
+    /// Defaults to false.
+    #[serde(default)]
+    pub(crate) one_off: bool,
 }
 
 pub(crate) fn check_expense(store: &Store, id: i64, b: ExpenseEntry) -> ApiResult<Expense> {
@@ -195,7 +199,7 @@ pub(crate) fn check_expense(store: &Store, id: i64, b: ExpenseEntry) -> ApiResul
         return Err(bad(format!("No account with id {a}.")));
     }
     let note = b.note.map(|n| n.trim().to_owned()).filter(|n| !n.is_empty());
-    Ok(Expense { id, date: b.date, cents: b.cents, category_id: b.category_id, note, account_id: b.account_id, bill_id: None, confirmed: true })
+    Ok(Expense { id, date: b.date, cents: b.cents, category_id: b.category_id, note, account_id: b.account_id, one_off: b.one_off, bill_id: None, confirmed: true })
 }
 
 /// Adds an expense.
@@ -223,6 +227,22 @@ pub(crate) async fn update_expense(
     e.bill_id = store.expense(id)?.ok_or_else(|| not_found(format!("No expense with id {id}.")))?.bill_id;
     store.update_expense(&e)?;
     Ok(Json(e))
+}
+
+#[derive(Deserialize, ToSchema)]
+pub(crate) struct OneOff {
+    ids: Vec<i64>,
+    one_off: bool,
+}
+
+/// Marks expenses as one-off, or as normal again.
+#[utoipa::path(post, path = "/api/expenses/one-off", request_body = OneOff, responses((status = 204, description = "Marked"), (status = 404, body = ErrorBody)))]
+pub(crate) async fn mark_one_off(State(s): State<AppState>, body: Result<Json<OneOff>, JsonRejection>) -> ApiResult<StatusCode> {
+    let Json(b) = body?;
+    match s.lock().unwrap().set_one_off(&b.ids, b.one_off)? {
+        None => Ok(StatusCode::NO_CONTENT),
+        Some(id) => Err(not_found(format!("No expense with id {id}."))),
+    }
 }
 
 /// Deletes an expense.
@@ -354,12 +374,13 @@ pub(crate) async fn export_expenses(State(s): State<AppState>) -> ApiResult<Resp
     let (accounts, categories) = (store.accounts()?, store.categories()?);
     let by_id: HashMap<i64, &Category> = categories.iter().map(|c| (c.id, c)).collect();
     let mut w = csv::Writer::from_writer(vec![]);
-    w.write_record(["date", "amount", "group", "category", "note", "type", "account"]).map_err(internal)?;
+    w.write_record(["date", "amount", "group", "category", "note", "type", "account", "one_off"]).map_err(internal)?;
     for e in store.expenses(None, None, None)?.iter().rev() {
         let c = by_id[&e.category_id];
         let account = accounts.iter().find(|a| Some(a.id) == e.account_id).map_or("", |a| &a.name);
         let kind = if c.fixed { "fixed" } else { "variable" };
-        w.write_record([&e.date.to_string(), &csv_amount(e.cents), &c.group, &c.name, e.note.as_deref().unwrap_or(""), kind, account]).map_err(internal)?;
+        let one_off = if e.one_off { "yes" } else { "" };
+        w.write_record([e.date.to_string().as_str(), &csv_amount(e.cents), &c.group, &c.name, e.note.as_deref().unwrap_or(""), kind, account, one_off]).map_err(internal)?;
     }
     let today = chrono::Local::now().date_naive();
     Ok(attachment(format!("snowbank-expenses-{today}.csv"), "text/csv", w.into_inner().map_err(internal)?))
@@ -380,7 +401,8 @@ pub(crate) struct SpendingQuery {
 }
 
 /// Spending over a period, by month and by category, compared with the period
-/// before and the monthly average. Null when no expenses are recorded.
+/// before and the monthly average. One-off expenses count in what was spent, and
+/// are left out of the rest. Null when no expenses are recorded.
 #[utoipa::path(get, path = "/api/spending", params(SpendingQuery), responses((status = 200, body = Option<Spending>), (status = 400, body = ErrorBody)))]
 pub(crate) async fn spending(State(s): State<AppState>, Query(q): Query<SpendingQuery>) -> ApiResult<Json<Option<Spending>>> {
     let store = s.lock().unwrap();

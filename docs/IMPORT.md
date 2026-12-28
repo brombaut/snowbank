@@ -73,14 +73,15 @@ date,account,record,amount,counterpart
 One expense per row.
 
 ```csv
-date,amount,group,category,note,type,account
-2025-03-01,1400.00,Home,Rent or mortgage,,fixed,Chequing
-2025-03-04,82.35,Food,Groceries,Weekly shop,variable,
-2025-03-09,-12.00,Food,Groceries,Returned item,,
+date,amount,group,category,note,type,account,one_off
+2025-03-01,1400.00,Home,Rent or mortgage,,fixed,Chequing,
+2025-03-04,82.35,Food,Groceries,Weekly shop,variable,,
+2025-03-09,-12.00,Food,Groceries,Returned item,,,
+2025-03-15,900.00,Transport,Car maintenance,Brakes,,,yes
 ```
 
 - Columns: `date`, `amount`, `group`, `category`, and optionally `note`,
-  `type` and `account`. Their order doesn't matter; any other column is
+  `type`, `account` and `one_off`. Their order doesn't matter; any other column is
   refused.
 - `amount` is what it cost you. A refund is negative.
 - `group` and `category` are matched to your categories, ignoring case.
@@ -90,6 +91,8 @@ date,amount,group,category,note,type,account
   variable. A category you already have keeps its own type.
 - `account` names the account it was paid from, which must exist. Its
   balance isn't changed: expenses never change net worth.
+- `one_off` is `yes` for a cost outside a normal month, which averages and
+  comparisons leave out. Blank or `no` otherwise.
 - An expense known only by its month (a monthly bill, say) can be dated
   the 1st.
 - The preview lists the categories to be added and the rows worth a look:

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { addExpense, deleteExpense, fillBills, getBills, getCategories, getExpenses, getSpending, updateExpense, type Bills, type Category, type Expense, type ExpenseEntry, type Spending } from '../api';
+  import { addExpense, deleteExpense, fillBills, getBills, getCategories, getExpenses, getSpending, markOneOff, updateExpense, type Bills, type Category, type Expense, type ExpenseEntry, type Spending } from '../api';
   import { byGroup } from '../categories';
   import { data, run } from '../data.svelte';
   import { formatAmount, formatDate, formatMonthYear, t } from '../i18n';
@@ -197,8 +197,9 @@
         <tr>
           <td class="nowrap">{formatDate(e.date)}</td>
           <td>
-            <span class="group">{c?.group} →</span> {c?.name}{#if !e.confirmed}<span class="cfp-caption">, {t('bills.to_confirm')}</span>{/if}
+            <span class="group">{c?.group} →</span> {c?.name}{#if !e.confirmed}<span class="cfp-caption">, {t('bills.to_confirm')}</span>{/if}{#if e.one_off}<span class="cfp-caption">, {t('expenses.one_off')}</span>{/if}
             <button class="cfp-btn quiet small" type="button" onclick={() => ([editing, deleting] = [key, null])}>{t('accounts.edit')}</button>
+            <button class="cfp-btn quiet small" type="button" onclick={() => act(() => markOneOff([e.id], !e.one_off))}>{t(e.one_off ? 'expenses.not_one_off' : 'expenses.one_off')}</button>
           </td>
           <td class="note">{e.note ?? ''}</td>
           <td>{accountName(e.account_id)}</td>
@@ -281,6 +282,10 @@
   {/if}
   <section class="cfp-panel sheet">
     <header><h2 class="cfp-heading">{t(searching ? 'expenses.found' : 'expenses.title')}</h2>
+      {#if (searching || filter !== 'all') && shown.length}
+        {@const all = shown.every((e) => e.one_off)}
+        <button class="cfp-btn quiet marks" type="button" onclick={() => act(() => markOneOff(shown.map((e) => e.id), !all))}>{t(all ? 'expenses.unmark_all' : 'expenses.mark_all')}</button>
+      {/if}
       <span class="cfp-meta">
         <span><span class="cfp-label">{t('expenses.title')}</span> <span class="cfp-num">{shown.length}</span></span>
         <span><span class="cfp-label">{t('expenses.total')}</span> <Amount cents={shown.reduce((a, e) => a + e.cents, 0)} /></span>
@@ -322,6 +327,10 @@
   .views .on {
     background: var(--ice-tint);
     color: var(--ice);
+  }
+  .marks {
+    margin-left: auto;
+    margin-right: var(--space-4);
   }
   .find {
     width: 150px;

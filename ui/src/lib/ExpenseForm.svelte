@@ -29,6 +29,7 @@
   let category = $state<number | ''>(start?.category_id ?? '');
   let note = $state(start?.note ?? '');
   let account = $state<number | null>(start?.account_id ?? null);
+  let oneOff = $state(start?.one_off ?? false);
   /** Whether the user chose the category, which a note then leaves alone. */
   let chosen = $state(!!start);
   let saving = false;
@@ -78,10 +79,10 @@
       return;
     }
     saving = true;
-    const saved = await save({ date, cents, category_id: Number(category), note: note.trim() || null, account_id: account });
+    const saved = await save({ date, cents, category_id: Number(category), note: note.trim() || null, account_id: account, one_off: oneOff });
     saving = false;
     if (saved && !start) {
-      [amount, note, category, chosen] = ['', '', '', false];
+      [amount, note, category, chosen, oneOff] = ['', '', '', false, false];
       amountInput.focus();
     }
   }
@@ -107,6 +108,7 @@
     <option value={null}>{t('expenses.no_account')}</option>
     {#each data.nw?.accounts ?? [] as l (l.account.id)}<option value={l.account.id}>{l.account.name}</option>{/each}
   </select>
+  <label class="once"><input type="checkbox" bind:checked={oneOff} />{t('expenses.one_off')}</label>
   <button class="cfp-btn primary" type="submit" bind:this={submitButton}>{t(start ? 'accounts.save' : 'expenses.add')}</button>
   {#if remove}<button class="cfp-btn quiet" type="button" onclick={remove}>{t('check_in.delete')}</button>{/if}
   {#if close}<button class="cfp-btn quiet" type="button" onclick={close}>{t('accounts.cancel')}</button>{/if}
@@ -133,6 +135,15 @@
   .frequent .cfp-btn {
     height: 26px;
     font-size: 13px;
+  }
+  .once {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    white-space: nowrap;
+  }
+  .once input {
+    accent-color: var(--ice);
   }
   .on {
     background: var(--ice-tint);

@@ -68,7 +68,7 @@
         {/if}
       {/each}
       <tr class="total">
-        <td>{t('expenses.total')}</td><td></td>
+        <td>{t(r.one_off ? 'spending.regular' : 'expenses.total')}</td><td></td>
         <td class="r"><Amount cents={r.total.amount} whole /></td>
         {#if r.total.previous != null}<td class="r"><Amount cents={r.total.previous} whole /></td>{/if}
         {#if r.total.average != null}<td class="r"><Amount cents={r.total.average} whole /></td>{/if}
@@ -77,6 +77,11 @@
           <td class="r cfp-num"><span class:is-less={d < 0} class:is-more={d > 0}>{d === 0 ? '—' : t(d > 0 ? 'spending.more' : 'spending.less', { amount: formatWhole(d) })}</span></td>
         {/if}
       </tr>
+      {#if r.one_off}
+        {@const rest = Number(r.total.previous != null) + Number(r.total.average != null) + Number(compared)}
+        <tr><td>{t('spending.one_off')}</td><td></td><td class="r"><Amount cents={r.one_off} whole /></td>{#if rest}<td colspan={rest}></td>{/if}</tr>
+        <tr class="total"><td>{t('expenses.total')}</td><td></td><td class="r"><Amount cents={r.spent} whole /></td>{#if rest}<td colspan={rest}></td>{/if}</tr>
+      {/if}
     </tbody>
   </table>
 </section>

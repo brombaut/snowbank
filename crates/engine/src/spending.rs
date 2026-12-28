@@ -15,7 +15,8 @@ pub enum Period {
     All,
 }
 
-/// What was spent in the period, and in the ones it is compared with.
+/// What was spent in the period, and in the ones it is compared with, without
+/// one-off expenses.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 pub struct Figures {
     pub amount: Cents,
@@ -34,6 +35,8 @@ pub struct SpendingColumn {
     pub recorded: bool,
     pub fixed: Cents,
     pub variable: Cents,
+    pub one_off: Cents,
+    /// All of it.
     pub total: Cents,
 }
 
@@ -72,6 +75,12 @@ pub struct Spending {
     /// The average of those months in full, for the chart's line. The averages in
     /// the figures count only the same days when a month isn't over.
     pub month_average: Option<Cents>,
+    /// Everything spent in the period.
+    pub spent: Cents,
+    /// The part of it that is one-off, which no other figure counts.
+    pub one_off: Cents,
+    /// True when the period before or the average has one-offs left out.
+    pub one_offs_left_out: bool,
     pub total: Figures,
     pub fixed: Figures,
     pub variable: Figures,
@@ -167,8 +176,10 @@ pub fn spending(picked: &[&Expense], categories: &[Category], first: NaiveDate, 
     };
 
     let by_id: HashMap<i64, &Category> = categories.iter().map(|c| (c.id, c)).collect();
+    let (one_off, regular): (Vec<&Expense>, Vec<&Expense>) = picked.iter().copied().partition(|e| e.one_off);
+    let one_offs = |span: Span| one_off.iter().filter(move |e| (span.0..=span.1).contains(&e.date));
     let sum = |span: Span, of: &dyn Fn(&Category) -> bool| {
-        Cents(picked.iter().filter(|e| (span.0..=span.1).contains(&e.date) && of(by_id[&e.category_id])).map(|e| e.cents.0).sum())
+        Cents(regular.iter().filter(|e| (span.0..=span.1).contains(&e.date) && of(by_id[&e.category_id])).map(|e| e.cents.0).sum())
     };
     let per_month = |months: &[Span], of: &dyn Fn(&Category) -> bool| {
         let (total, n) = (months.iter().map(|s| sum(*s, of).0).sum::<i64>(), months.len() as i64);
@@ -184,7 +195,8 @@ pub fn spending(picked: &[&Expense], categories: &[Category], first: NaiveDate, 
         .into_iter()
         .map(|s| {
             let (fixed, variable) = (sum(s, &|c| c.fixed), sum(s, &|c| !c.fixed));
-            SpendingColumn { from: s.0, to: s.1, recorded: s.1 >= first && s.0 <= last_end, fixed, variable, total: fixed + variable }
+            let one_off = one_offs(s).map(|e| e.cents).sum::<Cents>();
+            SpendingColumn { from: s.0, to: s.1, recorded: s.1 >= first && s.0 <= last_end, fixed, variable, one_off, total: fixed + variable + one_off }
         })
         .collect();
 
@@ -206,6 +218,7 @@ pub fn spending(picked: &[&Expense], categories: &[Category], first: NaiveDate, 
         g.categories.sort_by_key(|c| largest(&c.figures));
     }
 
+    let one_off_now = one_offs((from, end)).map(|e| e.cents).sum::<Cents>();
     Spending {
         from,
         to,
@@ -215,6 +228,9 @@ pub fn spending(picked: &[&Expense], categories: &[Category], first: NaiveDate, 
         average_from: full.first().map(|s| s.0),
         average_to: full.last().map(|s| s.1),
         month_average: per_month(&full, &|_| true),
+        spent: sum((from, end), &|_| true) + one_off_now,
+        one_off: one_off_now,
+        one_offs_left_out: averaged.iter().chain(&previous).any(|s| one_offs(*s).next().is_some()),
         total: figures(&|_| true),
         fixed: figures(&|c| c.fixed),
         variable: figures(&|c| !c.fixed),

@@ -17,6 +17,7 @@ fn read_expense(r: &Row) -> Result<Expense> {
         account_id: r.get(5)?,
         bill_id: r.get(6)?,
         confirmed: r.get(7)?,
+        one_off: r.get(8)?,
     })
 }
 
@@ -78,7 +79,7 @@ impl Store {
     /// that filter out.
     pub fn expenses(&self, from: Option<NaiveDate>, to: Option<NaiveDate>, category_id: Option<i64>) -> Result<Vec<Expense>> {
         let mut stmt = self.conn.prepare(
-            "SELECT id, date, cents, category_id, note, account_id, bill_id, confirmed FROM expenses
+            "SELECT id, date, cents, category_id, note, account_id, bill_id, confirmed, one_off FROM expenses
              WHERE (?1 IS NULL OR date >= ?1) AND (?2 IS NULL OR date <= ?2) AND (?3 IS NULL OR category_id = ?3)
              ORDER BY date DESC, id DESC",
         )?;
@@ -87,7 +88,7 @@ impl Store {
 
     pub fn expense(&self, id: i64) -> Result<Option<Expense>> {
         self.conn
-            .query_row("SELECT id, date, cents, category_id, note, account_id, bill_id, confirmed FROM expenses WHERE id = ?1", [id], read_expense)
+            .query_row("SELECT id, date, cents, category_id, note, account_id, bill_id, confirmed, one_off FROM expenses WHERE id = ?1", [id], read_expense)
             .optional()
     }
 
@@ -95,8 +96,8 @@ impl Store {
     pub fn add_expense(&self, e: &Expense) -> Result<i64> {
         self.daily_backup()?;
         self.conn.execute(
-            "INSERT INTO expenses (date, cents, category_id, note, account_id) VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![e.date, e.cents.0, e.category_id, e.note, e.account_id],
+            "INSERT INTO expenses (date, cents, category_id, note, account_id, one_off) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![e.date, e.cents.0, e.category_id, e.note, e.account_id, e.one_off],
         )?;
         Ok(self.conn.last_insert_rowid())
     }
@@ -118,8 +119,8 @@ impl Store {
         for e in expenses {
             let category = ids.get(&e.category_id).unwrap_or(&e.category_id);
             tx.execute(
-                "INSERT INTO expenses (date, cents, category_id, note, account_id, import_batch_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                params![e.date, e.cents.0, category, e.note, e.account_id, batch],
+                "INSERT INTO expenses (date, cents, category_id, note, account_id, one_off, import_batch_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![e.date, e.cents.0, category, e.note, e.account_id, e.one_off, batch],
             )?;
         }
         tx.commit()?;
@@ -141,11 +142,25 @@ impl Store {
             )?;
         }
         let n = tx.execute(
-            "UPDATE expenses SET date = ?2, cents = ?3, category_id = ?4, note = ?5, account_id = ?6, confirmed = 1 WHERE id = ?1",
-            params![e.id, e.date, e.cents.0, e.category_id, e.note, e.account_id],
+            "UPDATE expenses SET date = ?2, cents = ?3, category_id = ?4, note = ?5, account_id = ?6, one_off = ?7, confirmed = 1 WHERE id = ?1",
+            params![e.id, e.date, e.cents.0, e.category_id, e.note, e.account_id, e.one_off],
         )?;
         tx.commit()?;
         Ok(n == 1)
+    }
+
+    /// Marks expenses as one-off or not, all or none. Returns the first id
+    /// that isn't an expense, having changed nothing, if there is one.
+    pub fn set_one_off(&mut self, ids: &[i64], one_off: bool) -> Result<Option<i64>> {
+        self.daily_backup()?;
+        let tx = self.conn.transaction()?;
+        for id in ids {
+            if tx.execute("UPDATE expenses SET one_off = ?2 WHERE id = ?1", params![id, one_off])? == 0 {
+                return Ok(Some(*id));
+            }
+        }
+        tx.commit()?;
+        Ok(None)
     }
 
     /// Deletes an expense. Returns false if there is no such expense.

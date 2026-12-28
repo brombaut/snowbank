@@ -4,7 +4,7 @@ import type { Category, Expense } from './api';
 const plain = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
 /** Expenses that match every word typed. A word is part of the note, category,
- *  group or account; a number is also an amount ("40" finds 40.00 to 40.99,
+ *  group or account, or "one-off"; a number is also an amount ("40" finds 40.00 to 40.99,
  *  "40.5" finds 40.50 to 40.59) or a year. */
 export function search(expenses: Expense[], typed: string, byId: Map<number, Category>, accountName: (id: number | null | undefined) => string): Expense[] {
   const words = plain(typed).split(/\s+/).filter(Boolean).map((w) => {
@@ -13,7 +13,7 @@ export function search(expenses: Expense[], typed: string, byId: Map<number, Cat
   });
   return expenses.filter((e) => {
     const c = byId.get(e.category_id);
-    const text = plain([c?.group, c?.name, e.note, accountName(e.account_id)].join('\n'));
+    const text = plain([c?.group, c?.name, e.note, accountName(e.account_id), e.one_off && 'one-off'].join('\n'));
     const amount = (Math.abs(e.cents) / 100).toFixed(2);
     return words.every(({ w, number }) => {
       if (text.includes(w)) return true;

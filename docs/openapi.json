@@ -1127,6 +1127,39 @@
         }
       }
     },
+    "/api/expenses/one-off": {
+      "post": {
+        "tags": [
+          "expenses"
+        ],
+        "summary": "Marks expenses as one-off, or as normal again.",
+        "operationId": "mark_one_off",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OneOff"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Marked"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/expenses/{id}": {
       "put": {
         "tags": [
@@ -2232,7 +2265,7 @@
         "tags": [
           "expenses"
         ],
-        "summary": "Spending over a period, by month and by category, compared with the period\nbefore and the monthly average. Null when no expenses are recorded.",
+        "summary": "Spending over a period, by month and by category, compared with the period\nbefore and the monthly average. One-off expenses count in what was spent, and\nare left out of the rest. Null when no expenses are recorded.",
         "operationId": "spending",
         "parameters": [
           {
@@ -3293,6 +3326,7 @@
           "date",
           "cents",
           "category_id",
+          "one_off",
           "confirmed"
         ],
         "properties": {
@@ -3337,6 +3371,10 @@
               "string",
               "null"
             ]
+          },
+          "one_off": {
+            "type": "boolean",
+            "description": "A cost outside a normal month: counted in what was spent, left out of\naverages and comparisons."
           }
         }
       },
@@ -3373,6 +3411,10 @@
               "string",
               "null"
             ]
+          },
+          "one_off": {
+            "type": "boolean",
+            "description": "A cost outside a normal month: left out of averages and comparisons.\nDefaults to false."
           }
         }
       },
@@ -3523,7 +3565,7 @@
       },
       "Figures": {
         "type": "object",
-        "description": "What was spent in the period, and in the ones it is compared with.",
+        "description": "What was spent in the period, and in the ones it is compared with, without\none-off expenses.",
         "required": [
           "amount"
         ],
@@ -4484,6 +4526,25 @@
           }
         }
       },
+      "OneOff": {
+        "type": "object",
+        "required": [
+          "ids",
+          "one_off"
+        ],
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          "one_off": {
+            "type": "boolean"
+          }
+        }
+      },
       "Pace": {
         "type": "object",
         "required": [
@@ -5293,6 +5354,9 @@
           "from",
           "to",
           "partial",
+          "spent",
+          "one_off",
+          "one_offs_left_out",
           "total",
           "fixed",
           "variable",
@@ -5346,6 +5410,14 @@
               }
             ]
           },
+          "one_off": {
+            "$ref": "#/components/schemas/Cents",
+            "description": "The part of it that is one-off, which no other figure counts."
+          },
+          "one_offs_left_out": {
+            "type": "boolean",
+            "description": "True when the period before or the average has one-offs left out."
+          },
           "partial": {
             "type": "boolean",
             "description": "True when the period isn't over, so it is compared with the same days\nof earlier ones."
@@ -5364,6 +5436,10 @@
               "null"
             ],
             "format": "date"
+          },
+          "spent": {
+            "$ref": "#/components/schemas/Cents",
+            "description": "Everything spent in the period."
           },
           "to": {
             "type": "string",
@@ -5387,6 +5463,7 @@
           "recorded",
           "fixed",
           "variable",
+          "one_off",
           "total"
         ],
         "properties": {
@@ -5397,6 +5474,9 @@
             "type": "string",
             "format": "date"
           },
+          "one_off": {
+            "$ref": "#/components/schemas/Cents"
+          },
           "recorded": {
             "type": "boolean",
             "description": "False before the first month with expenses and after the last."
@@ -5406,7 +5486,8 @@
             "format": "date"
           },
           "total": {
-            "$ref": "#/components/schemas/Cents"
+            "$ref": "#/components/schemas/Cents",
+            "description": "All of it."
           },
           "variable": {
             "$ref": "#/components/schemas/Cents"

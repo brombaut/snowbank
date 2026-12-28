@@ -251,7 +251,7 @@ impl Lines<'_> {
     }
 }
 
-const EXPENSE_COLUMNS: [&str; 7] = ["date", "amount", "group", "category", "note", "type", "account"];
+const EXPENSE_COLUMNS: [&str; 8] = ["date", "amount", "group", "category", "note", "type", "account", "one_off"];
 
 /// Parsed expenses, in file order.
 #[derive(Default)]
@@ -263,7 +263,7 @@ pub struct ParsedExpenses {
 }
 
 /// Expenses: one per row, with columns `date`, `amount`, `group`, `category`,
-/// and optional `note`, `type` (fixed or variable) and `account`.
+/// and optional `note`, `type` (fixed or variable), `account` and `one_off` (yes or no).
 pub fn expenses(text: &str, accounts: &[Account], categories: &[Category]) -> Result<ParsedExpenses, String> {
     let text = text.trim_start_matches('\u{feff}');
     let mut rdr = reader(text);
@@ -284,7 +284,7 @@ pub fn expenses(text: &str, accounts: &[Account], categories: &[Category]) -> Re
     for record in rdr.records() {
         let record = record.map_err(|e| e.to_string())?;
         let row = lines.row(&record);
-        let [date, amount, group, category, note, kind, account] = at.map(|i| i.and_then(|i| record.get(i)).unwrap_or(""));
+        let [date, amount, group, category, note, kind, account, one_off] = at.map(|i| i.and_then(|i| record.get(i)).unwrap_or(""));
         let date = parse_date(row, date)?;
         let cents = parse_amount(amount).ok_or_else(|| format!("Row {row}: “{amount}” is not an amount."))?;
         if group.is_empty() || category.is_empty() {
@@ -295,6 +295,12 @@ pub fn expenses(text: &str, accounts: &[Account], categories: &[Category]) -> Re
             k if same(k, "fixed") => Some(true),
             k if same(k, "variable") => Some(false),
             k => return Err(format!("Row {row}: “{k}” is not a type (fixed or variable).")),
+        };
+        let one_off = match one_off {
+            "" => false,
+            o if same(o, "no") => false,
+            o if same(o, "yes") => true,
+            o => return Err(format!("Row {row}: “{o}” is not yes or no (one_off).")),
         };
         let account_id = match account {
             "" => None,
@@ -327,7 +333,7 @@ pub fn expenses(text: &str, accounts: &[Account], categories: &[Category]) -> Re
             new.fixed = fixed;
         }
         let note = (!note.is_empty()).then(|| note.to_owned());
-        out.expenses.push((row, Expense { id: 0, date, cents, category_id, note, account_id, bill_id: None, confirmed: true }));
+        out.expenses.push((row, Expense { id: 0, date, cents, category_id, note, account_id, one_off, bill_id: None, confirmed: true }));
     }
     if !unknown.is_empty() {
         return Err(format!("These accounts aren't in Snowbank: {}. Add them first, or leave the account blank.", unknown.join(", ")));

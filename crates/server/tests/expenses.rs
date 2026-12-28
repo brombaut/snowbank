@@ -189,7 +189,7 @@ async fn import_expense_history() {
     let req = Request::builder().uri("/api/export/expenses.csv").body(Body::empty()).unwrap();
     let res = app.clone().oneshot(req).await.unwrap();
     let exported = String::from_utf8(res.into_body().collect().await.unwrap().to_bytes().to_vec()).unwrap();
-    assert!(exported.starts_with("date,amount,group,category,note,type,account\n2025-01-01,1400.00,Home,Rent or mortgage,,fixed,Chequing\n"), "{exported}");
+    assert!(exported.starts_with("date,amount,group,category,note,type,account,one_off\n2025-01-01,1400.00,Home,Rent or mortgage,,fixed,Chequing,\n"), "{exported}");
     let copy = new("copy");
     call(&copy, "POST", "/api/accounts", Some(json!({"name": "Chequing", "kind": "cash"}))).await;
     let (s, _) = csv(&copy, "/api/imports?layout=expenses", &exported).await;
@@ -209,7 +209,7 @@ async fn import_expense_history() {
     // Refused, with the reason and the row; nothing is saved.
     for (text, msg) in [
         ("date,amount,group\n", "The header must have the columns date, amount, group and category."),
-        ("date,amount,group,category,notes\n", "“notes” is not a column of this layout (date, amount, group, category, note, type, account)."),
+        ("date,amount,group,category,notes\n", "“notes” is not a column of this layout (date, amount, group, category, note, type, account, one_off)."),
         ("date,amount,group,category\n", "The file has no expenses."),
         ("date,amount,group,category\n2025-01,5,Food,Groceries\n", "Row 2: “2025-01” is not a date (use YYYY-MM-DD)."),
         ("date,amount,group,category\n2025-01-01,5,Food,Groceries\n2025-01-01,five,Food,Groceries\n", "Row 3: “five” is not an amount."),
@@ -316,6 +316,37 @@ async fn spending_compared_with_earlier_months() {
     let rent = category(&app, "Home", "Rent or mortgage").await;
     assert_eq!(f(&get(&format!("period=2026-02&category_id={rent}")).await["total"]), (1_000_00, Some(1_000_00), Some(1_000_00)));
     assert_eq!(call(&app, "GET", "/api/spending?period=spring", None).await.0, StatusCode::BAD_REQUEST);
+
+    // The flight marked as one-off: February still says 1,900.00 was spent, but
+    // it is compared, and averaged, as the 1,300.00 of a normal month.
+    let (_, flights) = call(&app, "GET", "/api/expenses?from=2026-02-05&to=2026-02-05", None).await;
+    let mark = async |ids: Value, one_off: bool| call(&app, "POST", "/api/expenses/one-off", Some(json!({"ids": ids, "one_off": one_off}))).await.0;
+    assert_eq!(mark(json!([flights[0]["id"], 9999]), true).await, StatusCode::NOT_FOUND);
+    assert_eq!(get("period=2026-02").await, feb);
+    assert_eq!(mark(json!([flights[0]["id"]]), true).await, StatusCode::NO_CONTENT);
+    let normal = get("period=2026-02").await;
+    assert_eq!((&normal["spent"], &normal["one_off"], f(&normal["total"])), (&json!(1_900_00), &json!(600_00), (1_300_00, Some(1_300_00), Some(1_300_00))));
+    assert_eq!((&normal["month_average"], &normal["one_offs_left_out"], normal["groups"].as_array().unwrap().len()), (&json!(1_300_00), &json!(true), 2));
+    let c = &normal["columns"][10];
+    assert_eq!((&c["variable"], &c["one_off"], &c["total"]), (&json!(300_00), &json!(600_00), &json!(1_900_00)));
+    // March to the 15th against 1,100.00 for the same days of February. 2026:
+    // 4,300.00 spent, 3,700.00 of it normal, as much as in 2025.
+    assert_eq!(f(&get("period=2026-03").await["total"]), (1_100_00, Some(1_100_00), Some(1_100_00)));
+    let year = get("period=2026").await;
+    assert_eq!((&year["spent"], f(&year["total"])), (&json!(4_300_00), (3_700_00, Some(3_700_00), Some(1_300_00))));
+    assert_eq!(get("period=2025-12").await["one_off"], 0);
+
+    // It is kept in the export, reads back, and can be taken off.
+    let req = Request::builder().uri("/api/export/expenses.csv").body(Body::empty()).unwrap();
+    let file = app.clone().oneshot(req).await.unwrap().into_body().collect().await.unwrap().to_bytes();
+    let file = String::from_utf8(file.to_vec()).unwrap();
+    assert!(file.contains("\n2026-02-05,600.00,Travel,Flights and trains,,variable,,yes\n"), "{file}");
+    let copy = server::app(Store::open(&dir.join("copy"), &dir.join("copy-backups")).unwrap());
+    assert_eq!(csv(&copy, "/api/imports?layout=expenses", &file).await.0, StatusCode::CREATED);
+    assert_eq!(call(&copy, "GET", "/api/spending?period=2026-02&as_of=2026-03-15", None).await.1["one_off"], 600_00);
+    drop(copy);
+    assert_eq!(mark(json!([flights[0]["id"]]), false).await, StatusCode::NO_CONTENT);
+    assert_eq!(get("period=2026-02").await, feb);
 
     drop(app);
     std::fs::remove_dir_all(&dir).unwrap();

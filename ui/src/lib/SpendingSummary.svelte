@@ -1,6 +1,6 @@
 <!-- What was spent in the period next to the period before and the monthly
-     average, then a bar per month (or per year over all dates), fixed and
-     variable, over a sheet of the same figures. Choosing a column shows its
+     average, then a bar per month (or per year over all dates), fixed,
+     variable and one-off, over a sheet of the same figures. Choosing a column shows its
      month or year. The chart's margin matches the sheet's first column, so
      each bar sits over its column. -->
 <script lang="ts">
@@ -32,6 +32,10 @@
   const against = (f: Figures, other: number) =>
     f.amount === other ? t('spending.same') : t(f.amount > other ? 'spending.more' : 'spending.less', { amount: dollars(Math.abs(f.amount - other)) });
 
+  /** One-off spending has its part only when there is some on the chart. */
+  const parts = $derived<('fixed' | 'variable' | 'one_off')[]>(r.columns.some((c) => c.one_off) ? ['fixed', 'variable', 'one_off'] : ['fixed', 'variable']);
+  const name = { fixed: 'import.fixed', variable: 'import.variable', one_off: 'spending.one_off', total: 'expenses.total' } as const;
+
   const any = (f: Figures) => f.amount !== 0 || !!f.average;
 
   let hover = $state<number | null>(null);
@@ -43,8 +47,9 @@
   }
 
   function plot(): Plot.PlotOptions {
-    const bars = r.columns.flatMap((c) => [{ col: c.from, part: 'fixed', v: c.fixed }, { col: c.from, part: 'variable', v: c.variable }]).filter((b) => b.v !== 0);
-    const [ink, ink2, sheet, fixed, variable] = ['ink', 'ink-2', 'sheet', 'chart-spent', 'chart-spent-mid'].map(token);
+    const bars = r.columns.flatMap((c) => parts.map((part) => ({ col: c.from, part, v: c[part] }))).filter((b) => b.v !== 0);
+    const [ink, ink2, sheet, fixed, variable, one_off] = ['ink', 'ink-2', 'sheet', 'chart-spent', 'chart-spent-mid', 'chart-spent-pale'].map(token);
+    const fill = { fixed, variable, one_off };
     return {
       ...base(),
       marginLeft: LABEL,
@@ -53,7 +58,7 @@
       x: { domain: r.columns.map((c) => c.from), label: null, axis: null, paddingInner: 0.3, paddingOuter: 0.15, round: false },
       y: { ...grid(4), label: null, tickFormat: (v: number) => formatAxis(v), nice: true, zero: true },
       marks: [
-        Plot.barY(bars, Plot.stackY({ order: ['fixed', 'variable'] }, { x: 'col', y: 'v', z: 'part', fill: (d) => (d.part === 'fixed' ? fixed : variable), stroke: sheet, strokeWidth: 1 })),
+        Plot.barY(bars, Plot.stackY({ order: parts }, { x: 'col', y: 'v', z: 'part', fill: (d) => fill[d.part as keyof typeof fill], stroke: sheet, strokeWidth: 1 })),
         Plot.ruleY([0], { stroke: ink, strokeWidth: 2 }),
         !years && r.month_average != null ? Plot.ruleY([r.month_average], { stroke: ink2, strokeWidth: 1.5, strokeDasharray: '6 4' }) : null,
       ],
@@ -84,11 +89,16 @@
   </div>
 {/snippet}
 
+{#snippet leftOut()}
+  {#if r.one_off || r.one_offs_left_out}<span class="cfp-caption">{t('spending.left_out')}</span>{/if}
+{/snippet}
+
 <div class="cfp-strip">
   <div>
     <span class="cfp-label">{t('spending.spent')}</span>
-    <span class="cfp-num-xl">{dollars(r.total.amount)}</span>
+    <span class="cfp-num-xl">{dollars(r.spent)}</span>
     <span class="cfp-caption">{formatSpan(r.from, r.to)}</span>
+    {#if r.one_off}<span class="cfp-caption">{t('spending.one_off_amount', { amount: dollars(r.one_off) })}</span>{/if}
   </div>
   {#if any(r.fixed) && any(r.variable)}
     {@render part(t('import.fixed'), r.fixed)}
@@ -99,6 +109,7 @@
       <span class="cfp-label">{t(month ? 'spending.compared_month' : 'spending.compared_year')}</span>
       {@render versus(r.total, r.total.previous)}
       <span class="cfp-caption">{t('spending.was', { amount: dollars(r.total.previous), period: before })}</span>
+      {@render leftOut()}
     </div>
   {/if}
   {#if r.total.average != null}
@@ -111,10 +122,12 @@
             ? t('spending.average_days', { amount: dollars(r.total.average), day: Number(r.to.slice(8)) })
             : t('spending.average_over', { amount: dollars(r.total.average), period: averaged })}
         </span>
+        {@render leftOut()}
       {:else}
         <span class="cfp-label">{t('spending.average')}</span>
         <span class="cfp-num-lg">{dollars(r.total.average)}</span>
         <span class="cfp-caption">{averaged}</span>
+        {@render leftOut()}
       {/if}
     </div>
   {/if}
@@ -131,8 +144,7 @@
       </div>
     {/if}
     <ul class="legend">
-      <li><i class="sw fixed"></i>{t('import.fixed')}</li>
-      <li><i class="sw variable"></i>{t('import.variable')}</li>
+      {#each parts as k (k)}<li><i class="sw {k}"></i>{t(name[k])}</li>{/each}
       {#if !years && r.month_average != null}<li><i class="avg"></i>{t('spending.average')}</li>{/if}
     </ul>
   </header>
@@ -150,9 +162,9 @@
         <p>{formatMonthYear(c.from)}</p>
         <table>
           <tbody>
-            {#each ['fixed', 'variable', 'total'] as const as k (k)}
+            {#each [...parts, 'total'] as const as k (k)}
               <tr class={k}>
-                <td><i class="sw {k}"></i>{t(k === 'total' ? 'expenses.total' : `import.${k}`)}</td>
+                <td><i class="sw {k}"></i>{t(name[k])}</td>
                 <td class="r"><Amount cents={c[k]} whole /></td>
               </tr>
             {/each}
@@ -189,9 +201,9 @@
       </tr>
     </thead>
     <tbody>
-      {#each ['fixed', 'variable', 'total'] as const as k (k)}
+      {#each [...parts, 'total'] as const as k (k)}
         <tr class={k === 'total' ? 'total' : ''}>
-          <td>{t(k === 'total' ? 'expenses.total' : `import.${k}`)}</td>
+          <td>{t(name[k])}</td>
           {#each r.columns as c, i (c.from)}
             <td class="r" class:hot={hover === i || key(c.from) === period}>{#if c.recorded}<Amount cents={c[k]} whole />{/if}</td>
           {/each}
@@ -209,6 +221,7 @@
   .sw { width: 14px; height: 14px; border-radius: 2px; }
   .sw.fixed { background: var(--chart-spent); }
   .sw.variable { background: var(--chart-spent-mid); }
+  .sw.one_off { background: var(--chart-spent-pale); }
   .avg { width: 16px; border-top: 2px dashed var(--ink-2); }
   .ranges { display: flex; margin-left: auto; margin-right: var(--space-6); }
   .ranges .cfp-btn { height: 26px; padding: 0 var(--space-3); font-size: 12px; }
