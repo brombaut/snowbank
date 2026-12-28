@@ -9,6 +9,7 @@
   import ExpenseForm from '../lib/ExpenseForm.svelte';
   import SpendingComparison from '../lib/SpendingComparison.svelte';
   import SpendingSummary from '../lib/SpendingSummary.svelte';
+  import { search } from '../search';
   import ToConfirm from '../lib/ToConfirm.svelte';
 
   let view = $state<'expenses' | 'bills' | 'categories'>('expenses');
@@ -21,6 +22,14 @@
   let period = $state('');
   /** 'all', 'g:Food' for a group, or a category id. */
   let filter = $state('all');
+  /** Words to find among all expenses, whatever the period and category. */
+  let typed = $state('');
+  const searching = $derived(typed.trim() !== '');
+  type Column = 'date' | 'category' | 'note' | 'account' | 'cents';
+  let sort = $state<{ by: Column; up: boolean }>({ by: 'date', up: false });
+  /** Rows shown until the rest is asked for. */
+  const FIRST = 200;
+  let every = $state(false);
   let adding = $state(false);
   /** Ids added while the form is open. */
   let added = $state.raw<number[]>([]);
@@ -69,7 +78,30 @@
   });
 
   const inFilter = (id: number) => filter === 'all' || filter === String(id) || filter === `g:${byId.get(id)?.group}`;
-  const shown = $derived(expenses.filter((e) => e.date.startsWith(period) && inFilter(e.category_id)));
+  const listed = $derived(searching ? search(expenses, typed, byId, accountName) : expenses.filter((e) => e.date.startsWith(period) && inFilter(e.category_id)));
+  /** Sorted; expenses come newest first, which ties keep. Empty text goes last. */
+  const shown = $derived.by(() => {
+    const { by, up } = sort;
+    if (by === 'date') return up ? listed.toReversed() : listed;
+    if (by === 'cents') return listed.toSorted((a, b) => (up ? 1 : -1) * (a.cents - b.cents));
+    const text = (e: Expense) => {
+      const c = byId.get(e.category_id);
+      return by === 'category' ? `${c?.group} ${c?.name}` : by === 'note' ? (e.note ?? '') : accountName(e.account_id);
+    };
+    const keys = new Map(listed.map((e) => [e.id, text(e)]));
+    return listed.toSorted((a, b) => {
+      const [x, y] = [keys.get(a.id)!, keys.get(b.id)!];
+      return x && y ? (up ? 1 : -1) * compare(x, y) : Number(!x) - Number(!y);
+    });
+  });
+  // A different list starts from its first rows again.
+  $effect(() => {
+    void [typed, period, filter];
+    every = false;
+  });
+  const compare = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true }).compare;
+  /** Sorts by a column, text from A and the rest from the newest or largest; again to reverse. */
+  const sortBy = (by: Column) => (sort = { by, up: sort.by === by ? !sort.up : by !== 'date' && by !== 'cents' });
   const fresh = $derived(added.flatMap((id) => expenses.find((e) => e.id === id) ?? []));
   const unconfirmed = $derived(expenses.filter((e) => !e.confirmed));
   const signed = (cents: number) => (cents < 0 ? '-' : '') + formatAmount(cents);
@@ -176,11 +208,15 @@
     {/each}
 {/snippet}
 
-{#snippet head()}
+{#snippet head(sorts: boolean)}
   <thead>
     <tr class="hdr">
-      <th>{t('expenses.date')}</th><th>{t('expenses.category')}</th><th>{t('expenses.note')}</th>
-      <th>{t('expenses.account')}</th><th class="r">{t('expenses.amount')}</th>
+      {#each [['date', 'expenses.date'], ['category', 'expenses.category'], ['note', 'expenses.note'], ['account', 'expenses.account'], ['cents', 'expenses.amount']] as const as [by, name] (by)}
+        {@const on = sorts && sort.by === by}
+        <th class:r={by === 'cents'} aria-sort={on ? (sort.up ? 'ascending' : 'descending') : undefined}>
+          {#if sorts}<button class="sort" type="button" onclick={() => sortBy(by)}>{t(name)}<span class="arrow" class:on aria-hidden="true">{on && sort.up ? '↑' : '↓'}</span></button>{:else}{t(name)}{/if}
+        </th>
+      {/each}
     </tr>
   </thead>
 {/snippet}
@@ -191,7 +227,8 @@
   </div>
   <div class="tools">
     {#if view === 'expenses' && expenses.length}
-      <select class="cfp-input" aria-label={t('expenses.category')} bind:value={filter}>
+      <input class="cfp-input find" type="search" autocomplete="off" placeholder={t('expenses.search')} aria-label={t('expenses.search')} bind:value={typed} />
+      <select class="cfp-input" aria-label={t('expenses.category')} disabled={searching} bind:value={filter}>
         <option value="all">{t('expenses.all_categories')}</option>
         {#each byGroup(categories) as [group, list] (group)}
           <optgroup label={group}>
@@ -200,7 +237,7 @@
           </optgroup>
         {/each}
       </select>
-      <select class="cfp-input" aria-label={t('expenses.period')} bind:value={period}>
+      <select class="cfp-input" aria-label={t('expenses.period')} disabled={searching} bind:value={period}>
         <option value="">{t('expenses.all_dates')}</option>
         {#each months as [year, list] (year)}
           <optgroup label={year}>
@@ -232,24 +269,32 @@
         <button class="cfp-btn quiet" type="button" onclick={() => ([adding, added] = [false, []])}>{t('expenses.done')}</button>
       </header>
       <div class="entry"><ExpenseForm {categories} history={expenses} save={add} /></div>
-      {#if fresh.length}<table class="cfp-sheet">{@render head()}<tbody>{@render rows(fresh, 'new')}</tbody></table>{/if}
+      {#if fresh.length}<table class="cfp-sheet">{@render head(false)}<tbody>{@render rows(fresh, 'new')}</tbody></table>{/if}
     </section>
   {/if}
-  {#if unconfirmed.length}<ToConfirm expenses={unconfirmed} {byId} {act} />{/if}
-  {#if report}
+  {#if unconfirmed.length && !searching}<ToConfirm expenses={unconfirmed} {byId} {act} />{/if}
+  {#if report && !searching}
     <SpendingSummary {report} {period} choose={(p) => (period = p)} {ranges} bind:months={months_shown} />
     {#if !/^\d+$/.test(filter)}
       {#key filter}<SpendingComparison {report} month={period.length === 7} open={filter !== 'all'} />{/key}
     {/if}
   {/if}
   <section class="cfp-panel sheet">
-    <header><h2 class="cfp-heading">{t('expenses.title')}</h2><span class="cfp-num">{shown.length}</span></header>
+    <header><h2 class="cfp-heading">{t(searching ? 'expenses.found' : 'expenses.title')}</h2>
+      <span class="cfp-meta">
+        <span><span class="cfp-label">{t('expenses.title')}</span> <span class="cfp-num">{shown.length}</span></span>
+        <span><span class="cfp-label">{t('expenses.total')}</span> <Amount cents={shown.reduce((a, e) => a + e.cents, 0)} /></span>
+      </span>
+    </header>
     <table class="cfp-sheet">
-      {@render head()}
+      {@render head(true)}
       <tbody>
-        {@render rows(shown, 'list')}
+        {@render rows(every ? shown : shown.slice(0, FIRST), 'list')}
+        {#if !every && shown.length > FIRST}
+          <tr><td colspan="5"><button class="cfp-btn quiet" type="button" onclick={() => (every = true)}>{t('expenses.show_all', { n: shown.length })}</button></td></tr>
+        {/if}
         {#if !shown.length}
-          <tr><td colspan="5" class="cfp-caption">{t('expenses.empty')}</td></tr>
+          <tr><td colspan="5" class="cfp-caption">{t(searching ? 'expenses.none_found' : 'expenses.empty')}</td></tr>
         {/if}
       </tbody>
     </table>
@@ -277,6 +322,35 @@
   .views .on {
     background: var(--ice-tint);
     color: var(--ice);
+  }
+  .find {
+    width: 150px;
+  }
+  .tools select {
+    max-width: 140px;
+  }
+  .sort {
+    all: unset;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .sort:focus-visible {
+    outline: 2px solid var(--ice);
+    outline-offset: 2px;
+  }
+  .arrow {
+    margin-left: var(--space-1);
+    visibility: hidden;
+  }
+  .r .sort {
+    display: inline-flex;
+    flex-direction: row-reverse;
+  }
+  .r .arrow {
+    margin: 0 var(--space-1) 0 0;
+  }
+  .arrow.on {
+    visibility: visible;
   }
   .entry {
     padding: var(--space-3) var(--space-4);

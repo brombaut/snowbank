@@ -54,13 +54,15 @@ move items between the other lists as plans change.
 | 26 Dec 2026 | Cash flow page: savings rate, invested, take-home, spent and left over for a month or year, compared with the one before and the average; take-home and spending as lines, savings rate as its own, and a sheet by month with invested by account type |
 | 27 Dec 2026 | Faster expense entry: a form at the top of Expenses for one after another, where a note used before brings its category and the categories used most are one click |
 | 27 Dec 2026 | Recurring bills: recorded on their date, to confirm as they are or at another amount, without doubling an expense entered or imported for the month; suggested from the fixed costs recorded each month |
+| 27 Dec 2026 | Beta trimmed: category targets moved to 1.1; earned income from pay, quarter and custom ranges, and tags moved to later. Left: a searchable expense list, one-off expenses and the final check |
+| 27 Dec 2026 | Expense search across all dates by note, category, account, amount or year, with the number found and their total; the expense list sorts by any column |
 
 **Now**: Alpha in real use. Real net worth data goes in, and feedback is
 fixed as it comes.
 
 **Next**
-- Beta, in order: expenses, pay, cash flow, expense entry, spending,
-  category targets.
+- The rest of Beta: a searchable expense list, one-off expenses, and the
+  final check.
 - The tax engine, built and tested on its own while Beta is underway.
 
 **Later**
@@ -251,7 +253,7 @@ each spring.
 | Question it answers | Is the app worth opening instead of a spreadsheet? | Can it replace day-to-day spending tracking? | Does planning from actuals deliver? | Does budgeting keep the user ahead of irregular bills? |
 | Accounts | Balance-only | Same | Same | Same |
 | Data in | Check-in, history import | + Expense and pay records, their history import, recurring bills | + QPP statement, income streams | Same |
-| Views | Net worth, contribution room, contributions vs. growth, savings pace | + Cash flow, savings rate, spending, monthly category targets | + Full projection, scenarios, plan savings target | + Target types, sinking funds, rollover |
+| Views | Net worth, contribution room, contributions vs. growth, savings pace | + Cash flow, savings rate, spending | + Full projection, scenarios, plan savings target | + Monthly category targets, sinking funds, rollover |
 | Tax / benefits | None (room tracking only; projection is pre-tax) | Same | Federal + Québec tax, QPP, OAS, retirement withdrawals | Same |
 | Language | English | English | + French | Same |
 
@@ -440,8 +442,6 @@ tracking. Built in this order; each step is useful on its own.
   deductions, taxes, post-tax deductions, take-home. Entered or imported
   the same way as expenses. Irregular income (bonus, side income, tax
   refund) is a record too.
-- **Earned income** for next year's RRSP room is filled in from pay
-  records, and can still be entered by hand.
 
 ### 3. Cash flow
 
@@ -460,19 +460,11 @@ tracking. Built in this order; each step is useful on its own.
 
 ### 5. Spending
 
-- By group and category, fixed vs. variable, over a month, quarter, year
-  or custom range, with category drill-down and trends.
+- By group and category, fixed vs. variable, over a month, a year or
+  several years, with category drill-down and trends.
 - A searchable, sortable expense list.
 - **One-off** expenses (a car repair, a wedding) can be flagged and left
   out of typical spending.
-- **Tags** across categories (a trip: its flights, food and hotels).
-
-### 6. Category targets
-
-- Optional monthly target per category; spending vs. target, with drift
-  warnings mid-month.
-- Targets suggested from typical spending (average of recent months,
-  one-offs excluded).
 
 ### Stories
 
@@ -482,16 +474,16 @@ tracking. Built in this order; each step is useful on its own.
   how that compares with the months before.
 - As a user, I log an expense in a few seconds.
 - As a user, my rent and other regular bills are filled in for me.
-- As a user, I can answer "what did I spend on food last quarter vs. the
-  same quarter last year?" and "what did that trip cost in all?"
-- As a user, I set a monthly target for each category, starting from
-  what I actually spend, and see mid-month where I'm drifting.
+- As a user, I find any expense by its note, category or amount.
+- As a user, a car repair doesn't change what a normal month looks like.
 
 **Done when**:
 - A synthetic user's year of expenses and pay imports with the odd rows
-  flagged and can be undone; and monthly spending, invested, savings
-  rate, earned income for RRSP room, and spending vs. target match a
-  hand-checked calculation. Expenses and pay never change net worth.
+  flagged and can be undone; and monthly spending, with and without
+  one-offs, invested and savings rate match a hand-checked calculation.
+  Expenses and pay never change net worth.
+- **Walkthrough**: the user has gone through every page, and their comments
+  are dealt with.
 - **Usage gate**: imported history matches the monthly totals of the
   tracker it came from, and the app has replaced that tracker for two
   months of real use.
@@ -638,9 +630,12 @@ inflation, indexation); the user can override any assumption.
 
 ## 1.1 — budgeting
 
-Builds on Beta's monthly targets. Not zero-based: the user isn't required
-to assign every dollar (that mode is Later).
+Not zero-based: the user isn't required to assign every dollar (that mode
+is Later).
 
+- **Monthly targets** per category, optional and suggested from typical
+  spending (average of recent months, one-offs excluded); spending vs.
+  target, with drift warnings mid-month.
 - **Target types**: a fixed monthly amount (groceries); an amount needed
   by a date (car insurance due in October, so set aside 1/n each month);
   a balance to build and keep (emergency fund).
@@ -709,6 +704,9 @@ bottleneck.
   months, year-over-year).
 - Smarter auto-categorization beyond payee memory (amount and memo
   rules).
+- Earned income for RRSP room filled in from pay records.
+- Spending over a quarter or custom range; tags across categories (a
+  trip: its flights, food and hotels).
 - Saved custom views: a chosen subset of categories or accounts across
   groups (e.g. "car costs", "kids").
 - Cleared flags in reconciliation: transactions marked as they match the
