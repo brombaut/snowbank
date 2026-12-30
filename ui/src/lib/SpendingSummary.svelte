@@ -26,11 +26,7 @@
   /** Too many months for a sheet: years under the chart, and figures on hover. */
   const long = $derived(!years && r.columns.length > 12);
   const key = (from: string) => from.slice(0, years ? 4 : 7);
-  const averaged = $derived(r.average_from && r.average_to ? formatSpan(r.average_from, r.average_to) : '');
-  const before = $derived(r.previous_from && r.previous_to ? formatSpan(r.previous_from, r.previous_to) : '');
   const dollars = (cents: number) => (cents < 0 ? '-' : '') + formatHeadline(cents);
-  const against = (f: Figures, other: number) =>
-    f.amount === other ? t('spending.same') : t(f.amount > other ? 'spending.more' : 'spending.less', { amount: dollars(Math.abs(f.amount - other)) });
 
   /** One-off spending has its part only when there is some on the chart. */
   const parts = $derived<('fixed' | 'variable' | 'one_off')[]>(r.columns.some((c) => c.one_off) ? ['fixed', 'variable', 'one_off'] : ['fixed', 'variable']);
@@ -66,10 +62,6 @@
   }
 </script>
 
-{#snippet versus(f: Figures, other: number)}
-  <span class="cfp-num-lg" class:is-less={f.amount < other} class:is-more={f.amount > other}>{against(f, other)}</span>
-{/snippet}
-
 {#snippet than(f: Figures, other: number, basis: 'month' | 'year' | 'average')}
   {@const d = Math.round(f.amount / 100) - Math.round(other / 100)}
   <span class="cfp-caption"><span class:is-less={d < 0} class:is-more={d > 0}>
@@ -77,20 +69,20 @@
   </span></span>
 {/snippet}
 
+{#snippet comparisons(f: Figures)}
+  {#if f.previous != null}{@render than(f, f.previous, month ? 'month' : 'year')}{/if}
+  {#if f.average != null}
+    {#if month}{@render than(f, f.average, 'average')}
+    {:else}<span class="cfp-caption">{t('spending.average_of', { amount: dollars(f.average) })}</span>{/if}
+  {/if}
+{/snippet}
+
 {#snippet part(label: string, f: Figures)}
   <div>
     <span class="cfp-label">{label}</span>
     <span class="cfp-num-lg">{dollars(f.amount)}</span>
-    {#if f.previous != null}{@render than(f, f.previous, month ? 'month' : 'year')}{/if}
-    {#if f.average != null}
-      {#if month}{@render than(f, f.average, 'average')}
-      {:else}<span class="cfp-caption">{t('spending.average_of', { amount: dollars(f.average) })}</span>{/if}
-    {/if}
+    {@render comparisons(f)}
   </div>
-{/snippet}
-
-{#snippet leftOut()}
-  {#if r.one_off || r.one_offs_left_out}<span class="cfp-caption">{t('spending.left_out')}</span>{/if}
 {/snippet}
 
 <div class="cfp-strip">
@@ -99,37 +91,13 @@
     <span class="cfp-num-xl">{dollars(r.spent)}</span>
     <span class="cfp-caption">{formatSpan(r.from, r.to)}</span>
     {#if r.one_off}<span class="cfp-caption">{t('spending.one_off_amount', { amount: dollars(r.one_off) })}</span>{/if}
+    {@render comparisons(r.total)}
+    {#if (r.one_off || r.one_offs_left_out) && (r.total.previous != null || r.total.average != null)}<span class="cfp-caption">{t('spending.left_out')}</span>{/if}
+    {#if month && r.partial && r.total.average != null}<span class="cfp-caption">{t('spending.average_days', { amount: dollars(r.total.average), day: Number(r.to.slice(8)) })}</span>{/if}
   </div>
   {#if any(r.fixed) && any(r.variable)}
     {@render part(t('import.fixed'), r.fixed)}
     {@render part(t('import.variable'), r.variable)}
-  {/if}
-  {#if r.total.previous != null}
-    <div>
-      <span class="cfp-label">{t(month ? 'spending.compared_month' : 'spending.compared_year')}</span>
-      {@render versus(r.total, r.total.previous)}
-      <span class="cfp-caption">{t('spending.was', { amount: dollars(r.total.previous), period: before })}</span>
-      {@render leftOut()}
-    </div>
-  {/if}
-  {#if r.total.average != null}
-    <div>
-      {#if month}
-        <span class="cfp-label">{t('spending.compared_average')}</span>
-        {@render versus(r.total, r.total.average)}
-        <span class="cfp-caption">
-          {r.partial
-            ? t('spending.average_days', { amount: dollars(r.total.average), day: Number(r.to.slice(8)) })
-            : t('spending.average_over', { amount: dollars(r.total.average), period: averaged })}
-        </span>
-        {@render leftOut()}
-      {:else}
-        <span class="cfp-label">{t('spending.average')}</span>
-        <span class="cfp-num-lg">{dollars(r.total.average)}</span>
-        <span class="cfp-caption">{averaged}</span>
-        {@render leftOut()}
-      {/if}
-    </div>
   {/if}
 </div>
 

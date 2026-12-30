@@ -6,7 +6,13 @@
   import { formatSpan, formatWhole, t } from '../i18n';
   import Amount from './Amount.svelte';
 
-  let { report: r, month, open: startOpen }: { report: Spending; month: boolean; open: boolean } = $props();
+  let { report: r, month, open: startOpen, pick }: {
+    report: Spending;
+    month: boolean;
+    open: boolean;
+    /** Shows a category's expenses. */
+    pick: (category_id: number) => void;
+  } = $props();
 
   let toggled = $state<Record<string, boolean>>({});
   const isOpen = (g: string) => toggled[g] ?? startOpen;
@@ -63,7 +69,7 @@
         </tr>
         {#if isOpen(g.group)}
           {#each g.categories as c (c.category_id)}
-            <tr class="category"><td>{c.name}</td>{@render cells(c.figures)}</tr>
+            <tr class="category"><td><button type="button" onclick={() => pick(c.category_id)}>{c.name}</button></td>{@render cells(c.figures)}</tr>
           {/each}
         {/if}
       {/each}
@@ -96,9 +102,11 @@
   .bar i { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; background: var(--ink); }
   .key { display: flex; align-items: center; gap: var(--space-2); }
   .key i { width: 2px; height: 16px; background: var(--ink); }
-  .group button { all: unset; cursor: pointer; font-weight: 600; }
-  .group button:hover { color: var(--ice); }
-  .group button:focus-visible { outline: 2px solid var(--ice); outline-offset: 2px; }
+  td button { all: unset; cursor: pointer; }
+  .group button { font-weight: 600; }
+  .category button { text-decoration: underline; text-decoration-color: var(--rule-strong); text-underline-offset: 3px; }
+  td button:hover { color: var(--ice); }
+  td button:focus-visible { outline: 2px solid var(--ice); outline-offset: 2px; }
   .mark { display: inline-block; margin-right: var(--space-2); border: 4px solid transparent; border-left: 6px solid var(--ink-3); border-right: 0; }
   .mark.down { transform: rotate(90deg); }
   .category td { color: var(--ink-2); }

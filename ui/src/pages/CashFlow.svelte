@@ -1,9 +1,15 @@
 <script lang="ts">
-  import { fillBills, getCashFlow, kinds, type CashFlow, type Flow } from '../api';
+  import { fillBills, getCashFlow, type CashFlow, type Flow } from '../api';
   import { data } from '../data.svelte';
-  import { formatAxis, formatHeadline, formatMonthYear, formatSpan, t } from '../i18n';
+  import { formatHeadline, formatMonthYear, formatSpan, t } from '../i18n';
   import Amount from '../lib/Amount.svelte';
   import FlowChart from '../lib/FlowChart.svelte';
+  import { flowParts } from '../lib/flowParts';
+  import IncomeChart from '../lib/IncomeChart.svelte';
+  import Tabs from '../lib/Tabs.svelte';
+  import Pay from './Pay.svelte';
+
+  let { view }: { view: string } = $props();
 
   /** '2026-11' (shown among the last 12 months), '2026' or 'all'; '' until the first answer names the last month that is over. */
   let period = $state('');
@@ -14,6 +20,8 @@
   const filled = fillBills();
 
   $effect(() => {
+    // Again on coming back from Pay, whose changes count here.
+    if (view === 'pay') return;
     let current = true;
     const p = period;
     filled.then(() => getCashFlow(p, 12)).then(
@@ -29,7 +37,7 @@
 
   const month = $derived(period.length === 7);
   /** Every month with pay between the first and last, newest first, by year. */
-  const years = $derived.by(() => {
+  const offered = $derived.by(() => {
     const out = new Map<string, string[]>();
     if (!r) return [];
     const [from, to] = [r.recorded_from.slice(0, 7), r.recorded_to.slice(0, 7)];
@@ -45,17 +53,19 @@
   const points = (v: number) => t('pay.points', { n: v.toFixed(1) });
 
   const tiles = $derived(
-    (['invested', 'take_home', 'spent', 'left'] as const).map((k) => ({ k, value: (f: Flow) => Math.round(f[k] / 100) * 100, format: dollars, up: k !== 'spent' })),
+    (['income', 'spent', 'invested', 'left'] as const).map((k) => ({ k, value: (f: Flow) => Math.round(f[k] / 100) * 100, format: dollars, up: k !== 'spent' })),
   );
-  const months = $derived(r?.months ?? []);
+  const columns = $derived(r?.columns ?? []);
+  /** The chart has a column per year. */
+  const years = $derived(period === 'all');
+  const key = (from: string) => from.slice(0, years ? 4 : 7);
   const chosen = $derived.by(() => {
-    const i = months.findIndex((m) => m.from.slice(0, 7) === period);
+    const i = columns.findIndex((c) => key(c.from) === period);
     return i < 0 ? null : i;
   });
-  const choose = (i: number) => (period = months[i].from.slice(0, 7));
-  const other = $derived(months.some((m) => m.flow.other !== 0));
-  const shownKinds = $derived(kinds.filter((k) => months.some((m) => m.flow.by_kind.some((x) => x.kind === k))));
-  const ofKind = (f: Flow, k: string) => f.by_kind.find((x) => x.kind === k)?.cents ?? 0;
+  const shownParts = $derived(flowParts.filter((p) => r && r.total[p.key] !== 0));
+  const most = $derived(Math.max(1, ...shownParts.map((p) => r?.total[p.key] ?? 0)));
+  const share = (cents: number, of: number) => (of > 0 ? `${((cents / of) * 100).toFixed(0)}%` : '—');
 </script>
 
 <!-- "$43 less than last month": green when that is the better way, red when not. -->
@@ -67,13 +77,20 @@
   </span></span>
 {/snippet}
 
+{#snippet tabs()}
+  <Tabs page="cash-flow" on={view} tabs={[{ path: '', name: t('tab.overview') }, { path: 'pay', name: t('nav.pay') }]} />
+{/snippet}
+
+{#if view === 'pay'}
+  <Pay {tabs} />
+{:else}
 <header class="cfp-pagehead">
   <div>
     <h1 class="cfp-display">{t('flow.title')}</h1>
   </div>
-  {#if years.length}
+  {#if offered.length}
       <select class="cfp-input" aria-label={t('expenses.period')} bind:value={period}>
-        {#each years as [year, list] (year)}
+        {#each offered as [year, list] (year)}
           <optgroup label={year}>
             <option value={year}>{t('expenses.all_of', { name: year })}</option>
             {#each list as m (m)}<option value={m}>{formatMonthYear(`${m}-01`)}</option>{/each}
@@ -83,6 +100,7 @@
       </select>
   {/if}
 </header>
+{@render tabs()}
 
 {#if r}
   {@const compared = !r.partial}
@@ -100,6 +118,7 @@
       <div>
         <span class="cfp-label">{t(`flow.${x.k}`)}</span>
         <span class="cfp-num-lg">{x.format(r.total[x.k])}</span>
+        {#if x.k === 'invested' && r.total.employer}<span class="cfp-caption">{t('flow.from_employer', { amount: x.format(r.total.employer) })}</span>{/if}
         {#if compared}
           {#if r.previous}{@render than(x.value(r.total), x.value(r.previous), month ? 'month' : 'year', x.format, x.up)}{/if}
           {#if r.average}
@@ -111,85 +130,51 @@
     {/each}
   </div>
 
-  <section class="cfp-panel sheet">
-    <header>
-      <h2 class="cfp-heading">{t('flow.lines')}</h2>
-      <ul class="legend">
-        <li><i class="line" style:background="var(--chart-pay)"></i>{t('flow.take_home')}</li>
-        <li><i class="line" style:background="var(--chart-spent)"></i>{t('flow.spent')}</li>
-      </ul>
-    </header>
-    <FlowChart months={months.map((m) => m.from)} height={260} label={t('flow.lines')} format={(v) => formatAxis(v)} {chosen} {choose}
-      lines={[{ values: months.map((m) => m.flow.take_home), colour: 'chart-pay' }, { values: months.map((m) => m.flow.spent), colour: 'chart-spent' }]} />
-  </section>
-
-  <section class="cfp-panel sheet">
-    <header>
-      <h2 class="cfp-heading">{t('flow.rate')}</h2>
-      {#if r.average}<ul class="legend"><li><i class="avg"></i>{t('flow.average_rate')} {percent(r.average.rate)}</li></ul>{/if}
-    </header>
-    <FlowChart months={months.map((m) => m.from)} height={180} label={t('flow.rate')} format={(v) => `${v}%`} average={r.average?.rate} {chosen} {choose}
-      lines={[{ values: months.map((m) => m.flow.rate ?? null), colour: 'chart-invested' }]} />
-  </section>
-
-  <section class="cfp-panel sheet">
-    <header><h2 class="cfp-heading">{t('flow.by_month')}</h2></header>
-    <div class="scroll">
+  <div class="pair">
+    <section class="cfp-panel sheet">
+      <header><h2 class="cfp-heading">{t('flow.breakdown')}</h2><span class="cfp-caption">{formatSpan(r.from, r.to)}</span></header>
       <table class="cfp-sheet">
-        <thead>
-          <tr class="hdr">
-            <th>{t('flow.month')}</th>
-            <th class="r">{t('flow.take_home')}</th>
-            {#if other}<th class="r">{t('flow.other')}</th>{/if}
-            <th class="r">{t('flow.spent')}</th><th class="r">{t('flow.left')}</th>
-            {#each shownKinds as k (k)}<th class="r">{t(`kind.${k}`)}</th>{/each}
-            <th class="r">{t('flow.invested')}</th><th class="r">{t('flow.gross')}</th><th class="r">{t('flow.rate')}</th>
-          </tr>
-        </thead>
         <tbody>
-          {#each [...months].reverse() as m (m.from)}
-            {@render row(m.flow, m.from.slice(0, 7), m.partial)}
+          {#each shownParts as p (p.key)}
+            {@const cents = r.total[p.key]}
+            <tr>
+              <td class="nowrap">{t(`flow.${p.key}`)}</td>
+              <td class="chart"><div class="bar" style:width="{(Math.max(0, cents) / most) * 100}%" style:background="var(--{p.fill})"></div></td>
+              <td class="r"><Amount {cents} whole /></td>
+              <td class="r cfp-num">{share(cents, r.total.income)}</td>
+            </tr>
           {/each}
-          {#if r.average}
-            <tr class="total"><td>{t('spending.average')}</td>{@render cells(r.average)}</tr>
-          {/if}
+          <tr class="total"><td>{t('flow.income')}</td><td></td><td class="r"><Amount cents={r.total.income} whole /></td><td class="r cfp-num">{share(r.total.income, r.total.income)}</td></tr>
+          {#if r.total.other}<tr><td class="nowrap">{t('flow.of_which_other')}</td><td></td><td class="r"><Amount cents={r.total.other} whole /></td><td></td></tr>{/if}
+          {#if r.total.employer}<tr><td class="nowrap">{t('flow.employer')}</td><td></td><td class="r"><Amount cents={r.total.employer} whole /></td><td></td></tr>{/if}
         </tbody>
       </table>
-    </div>
-  </section>
+    </section>
+
+    <section class="cfp-panel sheet">
+      <header>
+        <h2 class="cfp-heading">{t('flow.rate')}</h2>
+        {#if r.average}<ul class="legend"><li><i class="avg"></i>{t('flow.average_rate')} {percent(r.average.rate)}</li></ul>{/if}
+      </header>
+      <FlowChart columns={columns.map((c) => c.from)} values={columns.map((c) => c.flow.rate ?? null)} colour="chart-invested" {years}
+        height={230} label={t('flow.rate')} format={(v) => `${v}%`} average={r.average?.rate} {chosen} choose={(i) => (period = key(columns[i].from))} />
+    </section>
+  </div>
+
+  <IncomeChart {columns} {years} {period} choose={(p) => (period = p)} />
 {:else if loaded}
   <p class="cfp-caption">{t('flow.empty')}</p>
 {/if}
-
-{#snippet row(f: Flow, key: string, partial: boolean)}
-  <tr class:sel={key === period}>
-    <td class="nowrap">
-      <button type="button" aria-pressed={key === period} onclick={() => (period = key)}>{formatMonthYear(`${key}-01`)}{partial ? `, ${t('flow.so_far')}` : ''}</button>
-    </td>
-    {@render cells(f)}
-  </tr>
-{/snippet}
-
-{#snippet cells(f: Flow)}
-  <td class="r"><Amount cents={f.take_home} whole /></td>
-  {#if other}<td class="r"><Amount cents={f.other} whole /></td>{/if}
-  <td class="r"><Amount cents={f.spent} whole /></td>
-  <td class="r"><Amount cents={f.left} whole /></td>
-  {#each shownKinds as k (k)}<td class="r"><Amount cents={ofKind(f, k)} whole /></td>{/each}
-  <td class="r"><Amount cents={f.invested} whole /></td>
-  <td class="r"><Amount cents={f.gross} whole /></td>
-  <td class="r cfp-num">{percent(f.rate)}</td>
-{/snippet}
+{/if}
 
 <style>
   .sheet { overflow: hidden; }
-  .scroll { overflow-x: auto; }
-  .legend { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-6); margin: 0; padding: 0; list-style: none; }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-6); }
+  .legend { margin: 0; padding: 0; list-style: none; }
   .legend li { display: flex; align-items: center; gap: var(--space-2); }
-  .line { width: 16px; height: 3px; }
   .avg { width: 16px; border-top: 2px dashed var(--ink-2); }
   .nowrap { white-space: nowrap; }
-  td button { all: unset; cursor: pointer; }
-  td button:hover { color: var(--ice); }
-  td button:focus-visible { outline: 2px solid var(--ice); outline-offset: 2px; }
+  .chart { width: 45%; }
+  .bar { height: 14px; }
+  @media (max-width: 1100px) { .pair { grid-template-columns: 1fr; } }
 </style>

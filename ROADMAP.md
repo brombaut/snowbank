@@ -59,6 +59,7 @@ move items between the other lists as plans change.
 | 27 Dec 2026 | One-off expenses: marked one by one, or everything in a category or search at once; counted in what was spent, shown as their own part of the chart, and left out of averages and comparisons; kept in the CSV layout |
 | 27 Dec 2026 | Beta's "done when" test passes: a made-up year of expenses and pay imported with its odd rows flagged, undone and imported again, with spending, invested and savings rate matching a hand calculation. The walkthrough and two months of real use are left |
 | 28 Dec 2026 | First round of walkthrough fixes. Net worth: dates in the card headings, "Total added" in place of "Saved", accounts chart and table side by side. Milestones: investments by account, with what counts, what doesn't, and what each account held at each milestone. Investing pace: cards with recorded figures only, a plain table by year, and no room runway. Contribution room: every year from an imported history, with room carried over, added, used and left. Cash flow: one period picker |
+| 30 Dec 2026 | Cash flow, Expenses and Pay reworked after the walkthrough. Cash flow shows where income went (taxes, other deductions, spent, invested, left over) for a period, and by month or year; Left over now takes off what was invested, without counting group RRSP contributions taken from pay twice. Pay is a view of Cash flow. Expenses has an overview, with its list, bills and categories as their own views; clicking a category lists its expenses; the comparisons are in the Spent card. Net worth: one average line on the monthly change chart |
 
 **Now**: Alpha in real use. Real net worth data goes in, and feedback is
 fixed as it comes.
@@ -447,10 +448,11 @@ tracking. Built in this order; each step is useful on its own.
 
 ### 3. Cash flow
 
-- Per month: invested, savings rate, take-home and spending, compared
+- For a month, a year or all dates: the savings rate and where income
+  went (taxes, other deductions, spent, invested, left over), compared
   with earlier months.
-- Charts: invested by account, savings rate, take-home vs. spending; a
-  month-by-month sheet under them.
+- Charts: savings rate, and income by month or year over a sheet.
+- Pay is recorded in a view of the same page.
 - Invested comes from the contributions already recorded in check-ins.
 
 ### 4. Expense entry

@@ -3,7 +3,7 @@
 use crate::expenses::Expense;
 use crate::pay::{Pay, PayKind};
 use crate::spending::{Period, jan1, month_end, month_start, months_between};
-use crate::{AccountKind, Cents, HistoryPoint, NetWorth};
+use crate::{AccountKind, Cents, CheckIn, HistoryPoint, MovementKind, NetWorth};
 use chrono::{Datelike, Months, NaiveDate};
 use serde::Serialize;
 use utoipa::ToSchema;
@@ -23,7 +23,19 @@ pub struct Flow {
     /// Income other than pay, such as a tax refund.
     pub other: Cents,
     pub spent: Cents,
-    /// Take-home and other income, less what was spent.
+    /// Gross pay without taxable benefits, and other income. It went to
+    /// `taxes`, `deductions`, `spent`, `own` and `left`, which add up to it.
+    pub income: Cents,
+    pub taxes: Cents,
+    /// Taken off pay, other than taxes and `payroll`.
+    pub deductions: Cents,
+    /// Invested without the employer's part.
+    pub own: Cents,
+    /// Of `own`, what came off pay, such as a group RRSP: contributions to
+    /// accounts the employer also pays into, up to the pre-tax deductions.
+    pub payroll: Cents,
+    /// Take-home and other income, less what was spent and what was invested
+    /// from them. Below zero when more went out than the income recorded.
     pub left: Cents,
     /// Contributions to investment accounts less withdrawals, the employer's
     /// included, as Net worth counts them.
@@ -41,7 +53,7 @@ pub struct Flow {
 pub struct FlowMonth {
     pub from: NaiveDate,
     /// True for the current month while it isn't over: left out of averages,
-    /// comparisons and a year's figures.
+    /// comparisons and a year's figures. True for a year holding it.
     pub partial: bool,
     pub flow: Flow,
 }
@@ -58,12 +70,12 @@ pub struct CashFlow {
     pub previous_from: Option<NaiveDate>,
     pub previous_to: Option<NaiveDate>,
     pub previous: Option<Flow>,
-    /// The average month of `months`.
+    /// The average month of those on the chart.
     pub average_from: Option<NaiveDate>,
     pub average_to: Option<NaiveDate>,
     pub average: Option<Flow>,
-    /// The months on the chart, oldest first.
-    pub months: Vec<FlowMonth>,
+    /// The chart, oldest first: months, or years over all dates.
+    pub columns: Vec<FlowMonth>,
     /// The first and last months with pay recorded.
     pub recorded_from: NaiveDate,
     pub recorded_to: NaiveDate,
@@ -74,10 +86,12 @@ pub struct CashFlow {
 pub struct Invested {
     pub by_kind: Vec<KindAmount>,
     pub employer: Cents,
+    /// The owner's own contributions to accounts the employer also pays into.
+    pub beside_employer: Cents,
 }
 
 /// From a month of `engine::history`. Property isn't an investment here.
-pub fn invested(point: &HistoryPoint, now: &NetWorth) -> Invested {
+pub fn invested(point: &HistoryPoint, now: &NetWorth, check_ins: &[CheckIn]) -> Invested {
     let mut by_kind: Vec<KindAmount> = vec![];
     for v in &point.accounts {
         let Some(kind) = now.accounts.iter().find(|l| l.account.id == v.account_id).map(|l| l.account.kind) else { continue };
@@ -85,7 +99,14 @@ pub fn invested(point: &HistoryPoint, now: &NetWorth) -> Invested {
             add(&mut by_kind, kind, v.put_in.unwrap_or_default());
         }
     }
-    Invested { by_kind, employer: point.employer }
+    let group: Vec<i64> = check_ins.iter().flat_map(|c| &c.movements).filter(|m| m.employer).map(|m| m.account_id).collect();
+    let beside_employer = check_ins
+        .iter()
+        .flat_map(|c| c.movements.iter().filter(|m| m.on(c.date) > point.from && m.on(c.date) <= point.to))
+        .filter(|m| m.kind == MovementKind::Contribution && !m.employer && group.contains(&m.account_id))
+        .filter_map(|m| now.accounts.iter().find(|l| l.account.id == m.account_id).map(|l| m.cents.percent(l.account.share_pct)))
+        .sum();
+    Invested { by_kind, employer: point.employer, beside_employer }
 }
 
 fn add(to: &mut Vec<KindAmount>, kind: AccountKind, cents: Cents) {
@@ -116,6 +137,11 @@ fn combine(flows: &[&Flow], n: i64) -> Flow {
         take_home: mean(sum(|f| f.take_home)),
         other: mean(sum(|f| f.other)),
         spent: mean(sum(|f| f.spent)),
+        income: mean(sum(|f| f.income)),
+        taxes: mean(sum(|f| f.taxes)),
+        deductions: mean(sum(|f| f.deductions)),
+        own: mean(sum(|f| f.own)),
+        payroll: mean(sum(|f| f.payroll)),
         left: mean(sum(|f| f.left)),
         invested: mean(invested),
         employer: mean(sum(|f| f.employer)),
@@ -144,7 +170,26 @@ pub fn cash_flow(pay: &[Pay], expenses: &[Expense], put: &[Invested], period: Op
             let spent = expenses.iter().filter(|e| within(e.date)).map(|e| e.cents).sum::<Cents>();
             let invested = put.by_kind.iter().map(|k| k.cents).sum::<Cents>();
             let by_kind = put.by_kind.iter().filter(|k| k.cents.0 != 0).cloned().collect();
-            let flow = Flow { gross, take_home, other, spent, left: take_home + other - spent, invested, employer: put.employer, by_kind, rate: rate(invested, gross) };
+            // Income and what was taken off it; deductions are the rest, so the parts add up.
+            let (paid, taxes) = (sum(PayKind::Pay, |p| p.gross), sum(PayKind::Pay, |p| p.taxes));
+            let payroll = put.beside_employer.min(sum(PayKind::Pay, |p| p.pre_tax));
+            let own = invested - put.employer;
+            let flow = Flow {
+                gross,
+                take_home,
+                other,
+                spent,
+                income: paid + other,
+                taxes,
+                deductions: paid - taxes - payroll - take_home,
+                own,
+                payroll,
+                left: take_home + other - spent - (own - payroll),
+                invested,
+                employer: put.employer,
+                by_kind,
+                rate: rate(invested, gross),
+            };
             FlowMonth { from, partial: from == month_start(today) && today < month_end(today), flow }
         })
         .collect();
@@ -176,6 +221,13 @@ pub fn cash_flow(pay: &[Pay], expenses: &[Expense], put: &[Invested], period: Op
         Period::All => (over(first, last), vec![], all.iter().collect()),
     };
     let averaged: Vec<&FlowMonth> = shown.iter().filter(|m| !m.partial).copied().collect();
+    let columns = match period {
+        Period::All => shown
+            .chunk_by(|a, b| a.from.year() == b.from.year())
+            .map(|y| FlowMonth { from: jan1(y[0].from.year()), partial: y.iter().any(|m| m.partial), flow: flows(y, 1) })
+            .collect(),
+        _ => shown.iter().map(|m| (*m).clone()).collect(),
+    };
     let span = |v: &[&FlowMonth]| (v.first().map(|m| m.from), v.last().map(|m| month_end(m.from)));
     Some(CashFlow {
         from: covered.first()?.from,
@@ -188,7 +240,7 @@ pub fn cash_flow(pay: &[Pay], expenses: &[Expense], put: &[Invested], period: Op
         average_from: span(&averaged).0,
         average_to: span(&averaged).1,
         average: (averaged.len() > 1).then(|| flows(&averaged, averaged.len())),
-        months: shown.into_iter().cloned().collect(),
+        columns,
         recorded_from: first,
         recorded_to: last,
     })

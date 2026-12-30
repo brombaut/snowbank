@@ -131,22 +131,27 @@ async fn a_year_of_expenses_and_pay() {
     assert_eq!((&year["spent"], &year["total"]["amount"], columns(&year, "total")), (&json!(27_770_00), &json!(25_770_00), months));
 
     // The year's gross, with benefits: 12 x 3,050 + 12 x 3,350 = 76,800. Take-home:
-    // 12 x 2,180 + 12 x 2,390 - 10 = 54,830. Left: 54,830 + 640 - 27,770 = 27,700.
+    // 12 x 2,180 + 12 x 2,390 - 10 = 54,830. The group RRSP's 100.00 a month came off
+    // pay, the TFSA's 4,800 didn't: 54,830 + 640 - 27,770 - 4,800 = 22,900 left.
+    // Income is 76,800 - 1,200 of benefits + 640 = 76,240; taxes 12 x 700 + 12 x 790 =
+    // 17,880; other deductions 2,400 - 1,200 + 480 and the 10 short = 1,690.
     // Invested: 11 x 300 + 1,500 = 4,800 and 12 x 200 = 2,400, so 7,200, or
     // 9.375% of gross. The one-off counts as spent.
     let cash = flow("2025").await;
     let total = json!({
-        "gross": 76_800_00, "take_home": 54_830_00, "other": 640_00, "spent": 27_770_00, "left": 27_700_00, "invested": 7_200_00, "employer": 1_200_00,
+        "gross": 76_800_00, "take_home": 54_830_00, "other": 640_00, "spent": 27_770_00, "invested": 7_200_00, "employer": 1_200_00,
+        "income": 76_240_00, "taxes": 17_880_00, "deductions": 1_690_00, "own": 6_000_00, "payroll": 1_200_00, "left": 22_900_00,
         "by_kind": [{"kind": "tfsa", "cents": 4_800_00}, {"kind": "rrsp", "cents": 2_400_00}], "rate": 9.4,
     });
     assert_eq!(cash["total"], total);
     // 500 of 6,100 is 8.2%, 1,700 of 6,100 in June 27.9%, 500 of 6,700 from July 7.5%.
-    let rates: Vec<f64> = cash["months"].as_array().unwrap().iter().map(|m| m["flow"]["rate"].as_f64().unwrap()).collect();
+    let rates: Vec<f64> = cash["columns"].as_array().unwrap().iter().map(|m| m["flow"]["rate"].as_f64().unwrap()).collect();
     assert_eq!(rates, [8.2, 8.2, 8.2, 8.2, 8.2, 27.9, 7.5, 7.5, 7.5, 7.5, 7.5, 7.5]);
-    // June against May: 2 x 2,180 = 4,360 taken home and 2,110 spent, in both.
+    // June against May: 2 x 2,180 = 4,360 taken home and 2,110 spent, in both,
+    // less 1,500 and 300 to the TFSA.
     let june = flow("2025-06").await;
     let part = |f: &Value| ["take_home", "spent", "left", "invested"].map(|k| f[k].as_i64().unwrap());
-    assert_eq!((part(&june["total"]), part(&june["previous"])), ([4_360_00, 2_110_00, 2_250_00, 1_700_00], [4_360_00, 2_110_00, 2_250_00, 500_00]));
+    assert_eq!((part(&june["total"]), part(&june["previous"])), ([4_360_00, 2_110_00, 750_00, 1_700_00], [4_360_00, 2_110_00, 1_950_00, 500_00]));
 
     assert_eq!(worth().await, before, "expenses and pay never change net worth");
     drop(app);

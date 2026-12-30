@@ -1,11 +1,13 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import { addPay, deletePay, getPay, getPayReport, getPayYears, updatePay, type Pay, type PayEntry, type PayReport, type YearPay } from '../api';
   import { data, run } from '../data.svelte';
   import { formatAmount, formatDate, t } from '../i18n';
   import Amount from '../lib/Amount.svelte';
   import PayForm from '../lib/PayForm.svelte';
   import PaySummary from '../lib/PaySummary.svelte';
-  import PayYears from '../lib/PayYears.svelte';
+
+  let { tabs }: { tabs: Snippet } = $props();
 
   let pay = $state.raw<Pay[]>([]);
   let years = $state.raw<YearPay[]>([]);
@@ -66,9 +68,10 @@
   }
 </script>
 
+<!-- A view of Cash flow. -->
 <header class="cfp-pagehead">
   <div>
-    <h1 class="cfp-display">{t('pay.title')}</h1>
+    <h1 class="cfp-display">{t('flow.title')}</h1>
   </div>
   {#if years.length}
     <select class="cfp-input" aria-label={t('pay.year')} bind:value={year}>
@@ -77,15 +80,10 @@
     </select>
   {/if}
 </header>
+{@render tabs()}
 
 {#if loaded}
   {#if report}<PaySummary {report} years={!year} />{/if}
-  {#if years.length}
-    <section class="cfp-panel sheet">
-      <header><h2 class="cfp-heading">{t('pay.by_year')}</h2></header>
-      <div class="scroll"><PayYears {years} /></div>
-    </section>
-  {/if}
   <section class="cfp-panel sheet">
     <header><h2 class="cfp-heading">{t('pay.title')}</h2><span class="cfp-num">{shown.length}</span></header>
     <div class="scroll">

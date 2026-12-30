@@ -410,7 +410,7 @@
         "tags": [
           "cashflow"
         ],
-        "summary": "Take-home pay, spending, investment contributions and the savings rate\n(invested ÷ gross pay), compared with the month or year before and the\naverage month. Null when the period has no pay recorded.",
+        "summary": "Where income went (taxes, deductions, spending, investments and what was\nleft) and the savings rate (invested ÷ gross pay), compared with the month or year before and the\naverage month. Null when the period has no pay recorded.",
         "operationId": "cash_flow",
         "parameters": [
           {
@@ -2855,7 +2855,7 @@
           "to",
           "partial",
           "total",
-          "months",
+          "columns",
           "recorded_from",
           "recorded_to"
         ],
@@ -2876,7 +2876,7 @@
               "null"
             ],
             "format": "date",
-            "description": "The average month of `months`."
+            "description": "The average month of those on the chart."
           },
           "average_to": {
             "type": [
@@ -2885,17 +2885,17 @@
             ],
             "format": "date"
           },
-          "from": {
-            "type": "string",
-            "format": "date",
-            "description": "The months the figures cover, up to the last one recorded."
-          },
-          "months": {
+          "columns": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/FlowMonth"
             },
-            "description": "The months on the chart, oldest first."
+            "description": "The chart, oldest first: months, or years over all dates."
+          },
+          "from": {
+            "type": "string",
+            "format": "date",
+            "description": "The months the figures cover, up to the last one recorded."
           },
           "partial": {
             "type": "boolean"
@@ -3737,6 +3737,11 @@
           "take_home",
           "other",
           "spent",
+          "income",
+          "taxes",
+          "deductions",
+          "own",
+          "payroll",
           "left",
           "invested",
           "employer",
@@ -3750,6 +3755,10 @@
             },
             "description": "Invested by type of account; types with nothing are left out."
           },
+          "deductions": {
+            "$ref": "#/components/schemas/Cents",
+            "description": "Taken off pay, other than taxes and `payroll`."
+          },
           "employer": {
             "$ref": "#/components/schemas/Cents",
             "description": "Of which, the employer's."
@@ -3758,17 +3767,29 @@
             "$ref": "#/components/schemas/Cents",
             "description": "Gross pay with taxable benefits."
           },
+          "income": {
+            "$ref": "#/components/schemas/Cents",
+            "description": "Gross pay without taxable benefits, and other income. It went to\n`taxes`, `deductions`, `spent`, `own` and `left`, which add up to it."
+          },
           "invested": {
             "$ref": "#/components/schemas/Cents",
             "description": "Contributions to investment accounts less withdrawals, the employer's\nincluded, as Net worth counts them."
           },
           "left": {
             "$ref": "#/components/schemas/Cents",
-            "description": "Take-home and other income, less what was spent."
+            "description": "Take-home and other income, less what was spent and what was invested\nfrom them. Below zero when more went out than the income recorded."
           },
           "other": {
             "$ref": "#/components/schemas/Cents",
             "description": "Income other than pay, such as a tax refund."
+          },
+          "own": {
+            "$ref": "#/components/schemas/Cents",
+            "description": "Invested without the employer's part."
+          },
+          "payroll": {
+            "$ref": "#/components/schemas/Cents",
+            "description": "Of `own`, what came off pay, such as a group RRSP: contributions to\naccounts the employer also pays into, up to the pre-tax deductions."
           },
           "rate": {
             "type": [
@@ -3782,6 +3803,9 @@
             "$ref": "#/components/schemas/Cents"
           },
           "take_home": {
+            "$ref": "#/components/schemas/Cents"
+          },
+          "taxes": {
             "$ref": "#/components/schemas/Cents"
           }
         }
@@ -3803,7 +3827,7 @@
           },
           "partial": {
             "type": "boolean",
-            "description": "True for the current month while it isn't over: left out of averages,\ncomparisons and a year's figures."
+            "description": "True for the current month while it isn't over: left out of averages,\ncomparisons and a year's figures. True for a year holding it."
           }
         }
       },

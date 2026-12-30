@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Component } from 'svelte';
   import { data, run } from './data.svelte';
   import { formatWhen, t, type Key } from './i18n';
   import Logo from './lib/Logo.svelte';
@@ -10,11 +11,11 @@
   import Expenses from './pages/Expenses.svelte';
   import FirstRun from './pages/FirstRun.svelte';
   import Import from './pages/Import.svelte';
-  import Pay from './pages/Pay.svelte';
   import SavingsPace from './pages/SavingsPace.svelte';
   import Room from './pages/Room.svelte';
 
-  // Hash routes: #/, #/milestones, #/check-in, #/room, #/pace, #/cash-flow, #/expenses, #/pay, #/accounts, #/import
+  // Hash routes: #/, #/milestones, #/check-in, #/room, #/pace, #/cash-flow, #/expenses, #/accounts, #/import.
+  // Cash flow and Expenses have views after a second slash: #/cash-flow/pay
   const pages = [
     // By topic, a line before each group: what you have, what comes in and goes out, setup.
     { path: '', label: 'nav.net_worth', page: NetWorth },
@@ -24,13 +25,13 @@
     { path: 'check-in', label: 'nav.check_in', page: CheckIn },
     { path: 'cash-flow', label: 'nav.cash_flow', page: CashFlow, group: true },
     { path: 'expenses', label: 'nav.expenses', page: Expenses },
-    { path: 'pay', label: 'nav.pay', page: Pay },
     { path: 'accounts', label: 'nav.accounts', page: Accounts, group: true },
     { path: 'import', label: 'nav.import', page: Import },
-  ] satisfies { path: string; label: Key; page: unknown; group?: boolean }[];
+  ] as { path: string; label: Key; page: Component<{ view: string }>; group?: boolean }[];
 
   let hash = $state(location.hash);
-  const current = $derived(pages.find((p) => `#/${p.path}` === hash || (!p.path && !hash)) ?? pages[0]);
+  const [path, view] = $derived(hash.replace(/^#\//, '').split('/'));
+  const current = $derived(pages.find((p) => p.path === path) ?? pages[0]);
 
   /** First run: shown until the user leaves setup, decided on the first load. */
   let setup = $state<boolean | null>(null);
@@ -73,7 +74,7 @@
     <main class="cfp-main">
       {@render notes()}
       {#if data.nw}
-        <current.page />
+        <current.page view={view ?? ''} />
       {/if}
     </main>
   </div>

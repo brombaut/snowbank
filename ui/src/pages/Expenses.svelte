@@ -10,9 +10,14 @@
   import SpendingComparison from '../lib/SpendingComparison.svelte';
   import SpendingSummary from '../lib/SpendingSummary.svelte';
   import { search } from '../search';
+  import Tabs from '../lib/Tabs.svelte';
   import ToConfirm from '../lib/ToConfirm.svelte';
 
-  let view = $state<'expenses' | 'bills' | 'categories'>('expenses');
+  /** '' for the overview, 'list', 'bills' or 'categories'. */
+  let { view }: { view: string } = $props();
+  const list = $derived(view === 'list');
+  /** The views of expenses themselves, with their period and category. */
+  const records = $derived(view === '' || list);
   let expenses = $state.raw<Expense[]>([]);
   let categories = $state.raw<Category[]>([]);
   let bills = $state.raw<Bills>({ bills: [], suggested: [] });
@@ -24,7 +29,7 @@
   let filter = $state('all');
   /** Words to find among all expenses, whatever the period and category. */
   let typed = $state('');
-  const searching = $derived(typed.trim() !== '');
+  const searching = $derived(list && typed.trim() !== '');
   type Column = 'date' | 'category' | 'note' | 'account' | 'cents';
   let sort = $state<{ by: Column; up: boolean }>({ by: 'date', up: false });
   /** Rows shown until the rest is asked for. */
@@ -227,8 +232,8 @@
     <h1 class="cfp-display">{t('expenses.title')}</h1>
   </div>
   <div class="tools">
-    {#if view === 'expenses' && expenses.length}
-      <input class="cfp-input find" type="search" autocomplete="off" placeholder={t('expenses.search')} aria-label={t('expenses.search')} bind:value={typed} />
+    {#if records && expenses.length}
+      {#if list}<input class="cfp-input find" type="search" autocomplete="off" placeholder={t('expenses.search')} aria-label={t('expenses.search')} bind:value={typed} />{/if}
       <select class="cfp-input" aria-label={t('expenses.category')} disabled={searching} bind:value={filter}>
         <option value="all">{t('expenses.all_categories')}</option>
         {#each byGroup(categories) as [group, list] (group)}
@@ -248,16 +253,15 @@
         {/each}
       </select>
     {/if}
-    <div class="views">
-      {#each ['expenses', 'bills', 'categories'] as const as v (v)}
-        <button class="cfp-btn" class:on={view === v} type="button" aria-pressed={view === v} onclick={() => (view = v)}>{t(`expenses.view.${v}`)}</button>
-      {/each}
-    </div>
-    {#if view === 'expenses' && !adding}
+    {#if records && !adding}
       <button class="cfp-btn primary" type="button" onclick={() => ([adding, editing, deleting] = [true, null, null])}>{t('expenses.add')}</button>
     {/if}
   </div>
 </header>
+<Tabs page="expenses" on={view} tabs={[
+  { path: '', name: t('tab.overview') }, { path: 'list', name: t('expenses.view.list') },
+  { path: 'bills', name: t('expenses.view.bills') }, { path: 'categories', name: t('expenses.view.categories') },
+]} />
 
 {#if loaded && view === 'categories'}
   <CategorySheet {categories} {counts} {act} />
@@ -274,12 +278,13 @@
     </section>
   {/if}
   {#if unconfirmed.length && !searching}<ToConfirm expenses={unconfirmed} {byId} {act} />{/if}
-  {#if report && !searching}
+  {#if !list && report}
     <SpendingSummary {report} {period} choose={(p) => (period = p)} {ranges} bind:months={months_shown} />
     {#if !/^\d+$/.test(filter)}
-      {#key filter}<SpendingComparison {report} month={period.length === 7} open={filter !== 'all'} />{/key}
+      {#key filter}<SpendingComparison {report} month={period.length === 7} open={filter !== 'all'} pick={(id) => { filter = String(id); location.hash = '#/expenses/list'; }} />{/key}
     {/if}
   {/if}
+  {#if list || !expenses.length}
   <section class="cfp-panel sheet">
     <header><h2 class="cfp-heading">{t(searching ? 'expenses.found' : 'expenses.title')}</h2>
       {#if (searching || filter !== 'all') && shown.length}
@@ -304,29 +309,18 @@
       </tbody>
     </table>
   </section>
+  {/if}
 {/if}
 
 <style>
   .sheet {
     overflow: hidden;
   }
-  .tools,
-  .views {
+  .tools {
     display: flex;
     flex-wrap: wrap;
     justify-content: flex-end;
     gap: var(--space-2);
-  }
-  .views {
-    flex-wrap: nowrap;
-    gap: 0;
-  }
-  .views .cfp-btn + .cfp-btn {
-    border-left: 0;
-  }
-  .views .on {
-    background: var(--ice-tint);
-    color: var(--ice);
   }
   .marks {
     margin-left: auto;

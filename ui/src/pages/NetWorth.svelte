@@ -50,17 +50,6 @@
     });
   });
   const unit = $derived<'month' | 'year'>(typeof range === 'number' || range === '1y' ? 'month' : 'year');
-  /** The two columns before the range, so a rolling average starts full. */
-  const lead = $derived.by(() => {
-    const first = columns[0];
-    if (!first) return [];
-    if (unit === 'month') {
-      const key = typeof range === 'number' ? `${range}-01` : (first.pts[0]?.to.slice(0, 7) ?? '');
-      return months.filter((p) => p.to.slice(0, 7) < key).slice(-2).map((p) => ({ label: p.to, pts: [p] }));
-    }
-    const y = Number(first.label);
-    return [y - 2, y - 1].map((v) => ({ label: String(v), pts: months.filter((p) => p.to.startsWith(String(v))) }));
-  });
   const shown = $derived(columns.flatMap((c) => c.pts));
   const sum = (f: (p: HistoryPoint) => number) => shown.reduce((a, p) => a + f(p), 0);
   const lastActive = $derived(shown.findLast((p) => p.change !== 0) ?? shown.at(-1));
@@ -134,7 +123,7 @@
 </div>
 
 {#if months.length}
-  <MonthlyChange {columns} {lead} {unit} total={typeof range === 'number' ? String(range) : t('chart.total')} />
+  <MonthlyChange {columns} {unit} total={typeof range === 'number' ? String(range) : t('chart.total')} />
 {/if}
 
 {#if recorded.length}

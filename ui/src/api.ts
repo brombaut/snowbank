@@ -142,6 +142,7 @@ export const getMilestones = () => call<Milestones | null>('GET', '/api/mileston
 
 export type CashFlow = S['CashFlow'];
 export type Flow = S['Flow'];
+export type FlowMonth = S['FlowMonth'];
 /** `period`: '2026-11', '2026' or 'all'; '' for the last month that is over. */
 export const getCashFlow = (period: string, months: number) =>
   call<CashFlow | null>('GET', `/api/cash-flow?${new URLSearchParams({ ...(period && { period }), months: String(months) })}`);

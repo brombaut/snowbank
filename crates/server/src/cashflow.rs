@@ -31,8 +31,8 @@ pub(crate) fn parse_period(p: &str) -> ApiResult<Period> {
     }
 }
 
-/// Take-home pay, spending, investment contributions and the savings rate
-/// (invested ÷ gross pay), compared with the month or year before and the
+/// Where income went (taxes, deductions, spending, investments and what was
+/// left) and the savings rate (invested ÷ gross pay), compared with the month or year before and the
 /// average month. Null when the period has no pay recorded.
 #[utoipa::path(get, path = "/api/cash-flow", params(CashFlowQuery), responses((status = 200, body = Option<CashFlow>), (status = 400, body = ErrorBody)))]
 pub(crate) async fn cash_flow(State(s): State<AppState>, Query(q): Query<CashFlowQuery>) -> ApiResult<Json<Option<CashFlow>>> {
@@ -52,6 +52,6 @@ pub(crate) async fn cash_flow(State(s): State<AppState>, Query(q): Query<CashFlo
     let end = *months.last().expect("a month") + Months::new(1) - Days::new(1);
     ends.extend([end, today.max(end + Days::new(1))]);
     let now = engine::net_worth(&accounts, &engine::balances_of(&check_ins), *ends.last().expect("an end"));
-    let put: Vec<_> = engine::history(&accounts, &check_ins, &ends).iter().take(months.len()).map(|p| engine::cashflow::invested(p, &now)).collect();
+    let put: Vec<_> = engine::history(&accounts, &check_ins, &ends).iter().take(months.len()).map(|p| engine::cashflow::invested(p, &now, &check_ins)).collect();
     Ok(Json(engine::cashflow::cash_flow(&pay, &store.expenses(None, None, None)?, &put, period, count, today)))
 }
