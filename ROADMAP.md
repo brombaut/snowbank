@@ -75,7 +75,7 @@ move items between the other lists as plans change.
 fixed as it comes.
 
 **Next**
-- The rest of Beta: the user's walkthrough, and two months of real use.
+- The rest of Beta: two months of real use.
 - The tax engine, built and tested on its own while Beta is underway.
 
 **Later**

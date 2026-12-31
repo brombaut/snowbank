@@ -39,5 +39,6 @@ json POST /api/room-starts '{"pool": "tfsa", "year": 2026, "room": 2000000}'
 json POST /api/room-starts '{"pool": "rrsp", "year": 2026, "room": 1850000, "unused": 0}'
 mortgage=$(curl -sf "$url/api/accounts" | grep -o '"id":[0-9]*,"name":"Mortgage"' | grep -o '[0-9]*')
 json PUT "/api/accounts/$mortgage/loan" '{"rate_pct": "4.19", "payment": 320000, "frequency": "monthly", "compounding": "semi_annual"}'
+json PUT /api/pace/assumptions '{"mix": "growth", "years": 14}'
 
 echo "Demo loaded: $url"

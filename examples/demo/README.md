@@ -1,13 +1,14 @@
 # Demo data
 
-`history.csv` is synthetic: two years of month-end balances for nine
-made-up accounts, in the wide import layout (see `docs/IMPORT.md`).
-TFSA, RRSP and FHSA have money-in columns; the brokerage has none (and
-was checked quarterly), so its change shows as not split into money put
-in and growth.
+Everything here is synthetic.
 
-`expenses.csv` and `pay.csv` are synthetic too: the same two years of
-everyday expenses and pay, in the expenses and pay import layouts.
+- `history.csv`: month-end balances from January 2019 to December 2026 for
+  nine made-up accounts, in the wide import layout (see `docs/IMPORT.md`).
+  Every investment, registered and property account has a money-in column,
+  so each change is split into money put in and market growth.
+- `expenses.csv` and `pay.csv`: everyday expenses and pay for 2025 and
+  2026, in the expenses and pay import layouts.
 
 Load them into a server with an empty data folder with `scripts/demo.sh`.
-The script also sets a profile and contribution room starting points.
+The script also sets a profile, contribution room starting points and
+projection assumptions.

@@ -120,8 +120,8 @@ scripts/run.sh
 
 ### Try it with made-up data
 
-The demo has two years of made-up history, which is what the screenshots
-show. It uses its own folder, separate from your records.
+The demo has eight years of made-up balances and two years of made-up
+expenses and pay, which is what the screenshots show. It uses its own folder, separate from your records.
 
 ```bash
 SNOWBANK_DATA=~/snowbank-demo SNOWBANK_PORT=4311 scripts/run.sh
