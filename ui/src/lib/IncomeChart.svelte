@@ -1,6 +1,6 @@
 <!-- Where income went: a stacked bar per month (or per year over all dates)
-     over a sheet of the same figures. What is left over goes below zero when
-     more went out than came in. The chart's margin matches the sheet's first
+     over a sheet of the same figures. A line across each bar marks the income:
+     the bar ends at it, or passes it when more went out than came in. The chart's margin matches the sheet's first
      column, so each bar sits over its column. Clicking a column chooses it. -->
 <script lang="ts">
   import * as Plot from '@observablehq/plot';
@@ -9,7 +9,7 @@
   import Amount from './Amount.svelte';
   import Chart from './Chart.svelte';
   import { base, grid, token } from './chartStyle';
-  import { flowParts } from './flowParts';
+  import { available, flowParts } from './flowParts';
 
   let { columns, years, period, choose }: { columns: FlowMonth[]; years: boolean; period: string; choose: (period: string) => void } = $props();
 
@@ -28,7 +28,7 @@
   }
 
   function plot(): Plot.PlotOptions {
-    const bars = columns.flatMap((c) => parts.map((p) => ({ col: c.from, key: p.key as string, v: c.flow[p.key] }))).filter((b) => b.v !== 0);
+    const bars = columns.flatMap((c) => parts.map((p) => ({ col: c.from, key: p.key as string, v: c.flow[p.key] }))).filter((b) => (b.key === 'left' ? b.v > 0 : b.v !== 0));
     const fill = Object.fromEntries(parts.map((p) => [p.key, token(p.fill)]));
     const [ink, sheet] = ['ink', 'sheet'].map(token);
     return {
@@ -41,6 +41,8 @@
       marks: [
         Plot.barY(bars, Plot.stackY({ order: parts.map((p) => p.key) }, { x: 'col', y: 'v', z: 'key', fill: (d) => fill[d.key], stroke: sheet, strokeWidth: 1 })),
         Plot.ruleY([0], { stroke: ink, strokeWidth: 2 }),
+        ...[{ stroke: sheet, strokeWidth: 6 }, { stroke: ink, strokeWidth: 3 }].map((line) =>
+          Plot.tickY(columns, { x: 'from', y: (c: FlowMonth) => c.flow.income, inset: -6, ...line })),
       ],
     };
   }
@@ -51,6 +53,7 @@
     <h2 class="cfp-heading">{title}</h2>
     <ul class="legend">
       {#each parts as p (p.key)}<li><i class="sw" style:background="var(--{p.fill})"></i>{t(`flow.${p.key}`)}</li>{/each}
+      <li><i class="line"></i>{t('flow.income')}</li>
     </ul>
   </header>
   <div class="scroll"><div class:wide={columns.length > 6}>
@@ -79,8 +82,12 @@
         </tr>
       </thead>
       <tbody>
-        {#each parts as p (p.key)}{@render row(t(`flow.${p.key}`), (c) => c.flow[p.key])}{/each}
-        {@render row(t('flow.income'), (c) => c.flow.income, 'total')}
+        <!-- Read as a sum: income, less what went out, could be invested; less what was, went to cash. -->
+        {@render row(t('flow.income'), (c) => c.flow.income, 'start')}
+        {#each parts.filter((p) => p.key !== 'left' && p.key !== 'own') as p (p.key)}{@render row(`− ${t(`flow.${p.key}`)}`, (c) => c.flow[p.key])}{/each}
+        {@render row(`= ${t('flow.available')}`, (c) => available(c.flow), 'total')}
+        {@render row(`− ${t('flow.own')}`, (c) => c.flow.own)}
+        {@render row(`= ${t('flow.left_or_short')}`, (c) => c.flow.left, 'total', (c) => available(c.flow) >= 0)}
         {#if employer}{@render row(t('flow.employer'), (c) => c.flow.employer)}{/if}
         <tr>
           <td>{t('flow.rate')}</td>
@@ -91,10 +98,10 @@
   </div></div>
 </section>
 
-{#snippet row(name: string, f: (c: FlowMonth) => number, cls = '')}
+{#snippet row(name: string, f: (c: FlowMonth) => number, cls = '', plain: (c: FlowMonth) => boolean = () => false)}
   <tr class={cls}>
     <td>{name}</td>
-    {#each columns as c, i (c.from)}<td class="r" class:hot={hover === i || key(c.from) === period}><Amount cents={f(c)} whole /></td>{/each}
+    {#each columns as c, i (c.from)}<td class="r" class:hot={hover === i || key(c.from) === period}><Amount cents={f(c)} whole plain={plain(c)} /></td>{/each}
   </tr>
 {/snippet}
 
@@ -103,11 +110,13 @@
   .legend { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-6); margin: 0; padding: 0; list-style: none; }
   .legend li { display: flex; align-items: center; gap: var(--space-2); }
   .sw { width: 14px; height: 14px; border-radius: 2px; }
+  .line { width: 18px; border-top: 3px solid var(--ink); }
   .scroll { overflow-x: auto; }
   .wide { min-width: 960px; }
   .plot { position: relative; padding-top: var(--space-3); cursor: pointer; }
   .band { position: absolute; top: 0; bottom: 0; background: var(--ice-tint); pointer-events: none; }
   .plot :global(.chart) { position: relative; }
+  .start { font-weight: 600; }
   .cols { table-layout: fixed; }
   .cols .label { width: var(--label); box-sizing: border-box; }
   .cols td, .cols th { padding-left: var(--space-2); padding-right: var(--space-2); }

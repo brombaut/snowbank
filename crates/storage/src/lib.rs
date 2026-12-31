@@ -1,5 +1,6 @@
 //! The data folder: SQLite file, lock, backups, migrations.
 
+mod bank;
 mod bills;
 mod expenses;
 mod pay;
@@ -14,6 +15,7 @@ use rusqlite::{Connection, params};
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 
+pub use bank::{BankFile, BankSave};
 pub use rusqlite::Error;
 pub type Result<T> = rusqlite::Result<T>;
 
@@ -45,6 +47,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0017_bills.sql"),
     include_str!("../migrations/0018_one_off.sql"),
     include_str!("../migrations/0019_room_years.sql"),
+    include_str!("../migrations/0020_bank_files.sql"),
 ];
 
 pub struct Store {
@@ -178,7 +181,7 @@ impl Store {
         Ok(batch)
     }
 
-    /// History imports, newest first.
+    /// History imports, newest first, without bank files still being sorted.
     pub fn imports(&self) -> Result<Vec<ImportBatch>> {
         let mut stmt = self.conn.prepare(
             "SELECT id, imported_at, name, layout,
@@ -186,7 +189,7 @@ impl Store {
                     (SELECT count(*) FROM expenses WHERE import_batch_id = b.id),
                     (SELECT count(*) FROM pay WHERE import_batch_id = b.id),
                     (SELECT count(*) FROM room_years WHERE import_batch_id = b.id)
-             FROM import_batches b ORDER BY id DESC",
+             FROM import_batches b WHERE NOT open ORDER BY id DESC",
         )?;
         stmt.query_map([], |r| {
             Ok(ImportBatch { id: r.get(0)?, imported_at: r.get(1)?, name: r.get(2)?, layout: r.get(3)?, check_ins: r.get(4)?, expenses: r.get(5)?, pay: r.get(6)?, room_years: r.get(7)? })
@@ -195,11 +198,13 @@ impl Store {
     }
 
     /// Undoes an import: deletes its check-ins, expenses, pay or room years, the categories it
-    /// added that no other expense or bill uses, and the batch. Returns false if there
+    /// added that no other expense or bill uses, and the batch. Bills' expenses that a
+    /// bank file changed go back to what they were. Returns false if there
     /// is no such import.
     pub fn delete_import(&mut self, id: i64) -> Result<bool> {
         self.daily_backup()?;
         let tx = self.conn.transaction()?;
+        bank::undo_bank_file(&tx, id)?;
         let owned = "SELECT id FROM check_ins WHERE import_batch_id = ?1";
         tx.execute(&format!("DELETE FROM movements WHERE check_in_id IN ({owned})"), [id])?;
         tx.execute(&format!("DELETE FROM balances WHERE check_in_id IN ({owned})"), [id])?;

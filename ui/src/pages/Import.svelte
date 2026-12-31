@@ -52,7 +52,7 @@
   }
 
   const records = (i: ImportBatch) =>
-    i.layout === 'expenses'
+    i.layout === 'expenses' || i.layout === 'bank'
       ? t('import.expense_count', { count: i.expenses })
       : i.layout === 'pay'
         ? t('import.pay_count', { count: i.pay })

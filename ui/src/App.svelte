@@ -15,7 +15,7 @@
   import Room from './pages/Room.svelte';
 
   // Hash routes: #/, #/milestones, #/check-in, #/room, #/pace, #/cash-flow, #/expenses, #/accounts, #/import.
-  // Cash flow and Expenses have views after a second slash: #/cash-flow/pay
+  // Cash flow (to look at) and Expenses & pay (to enter) have views after a second slash: #/cash-flow/pay, #/expenses/bills
   const pages = [
     // By topic, a line before each group: what you have, what comes in and goes out, setup.
     { path: '', label: 'nav.net_worth', page: NetWorth },

@@ -199,7 +199,7 @@ pub(crate) fn check_expense(store: &Store, id: i64, b: ExpenseEntry) -> ApiResul
         return Err(bad(format!("No account with id {a}.")));
     }
     let note = b.note.map(|n| n.trim().to_owned()).filter(|n| !n.is_empty());
-    Ok(Expense { id, date: b.date, cents: b.cents, category_id: b.category_id, note, account_id: b.account_id, one_off: b.one_off, bill_id: None, confirmed: true })
+    Ok(Expense { id, date: b.date, cents: b.cents, category_id: b.category_id, note, account_id: b.account_id, one_off: b.one_off, bill_id: None, confirmed: true, label: None })
 }
 
 /// Adds an expense.
@@ -224,7 +224,8 @@ pub(crate) async fn update_expense(
     let Json(b) = body?;
     let mut store = s.lock().unwrap();
     let mut e = check_expense(&store, id, b)?;
-    e.bill_id = store.expense(id)?.ok_or_else(|| not_found(format!("No expense with id {id}.")))?.bill_id;
+    let was = store.expense(id)?.ok_or_else(|| not_found(format!("No expense with id {id}.")))?;
+    (e.bill_id, e.label) = (was.bill_id, was.label);
     store.update_expense(&e)?;
     Ok(Json(e))
 }

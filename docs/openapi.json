@@ -179,6 +179,195 @@
         }
       }
     },
+    "/api/bank-files": {
+      "get": {
+        "tags": [
+          "bank"
+        ],
+        "summary": "Bank files with rows still to sort, newest first.",
+        "operationId": "list_bank_files",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/OpenBankFile"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "bank"
+        ],
+        "summary": "Reads a bank's CSV file and keeps its rows to sort into expenses. With\n`preview=true`, returns what the columns give without saving.",
+        "operationId": "add_bank_file",
+        "parameters": [
+          {
+            "name": "preview",
+            "in": "query",
+            "description": "Return the result without saving.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewBankFile"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Preview, not saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BankFileResult"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Added",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BankFileResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/bank-files/rows": {
+      "put": {
+        "tags": [
+          "bank"
+        ],
+        "summary": "Records what the user chose for rows of open bank files, all or none.",
+        "operationId": "sort_bank_rows",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/RowChoice"
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Recorded"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/bank-files/{id}/save": {
+      "post": {
+        "tags": [
+          "bank"
+        ],
+        "summary": "Saves a bank file's sorted rows as expenses. A row assigned to a bill\nbecomes, or confirms, that bill's expense for the month.",
+        "operationId": "save_bank_file",
+        "parameters": [
+          {
+            "name": "as_of",
+            "in": "query",
+            "description": "Today. Defaults to the actual date.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "date"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedRows"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/bills": {
       "get": {
         "tags": [
@@ -1451,7 +1640,7 @@
     "/api/imports": {
       "get": {
         "tags": [],
-        "summary": "History imports, newest first.",
+        "summary": "History imports, newest first. A bank file is one once all its rows are sorted.",
         "operationId": "list_imports",
         "responses": {
           "200": {
@@ -1550,7 +1739,7 @@
     "/api/imports/{id}": {
       "delete": {
         "tags": [],
-        "summary": "Undoes an import: deletes the check-ins, expenses, pay or room years it created, and the\ncategories it added that no other expense uses.",
+        "summary": "Undoes an import: deletes the check-ins, expenses, pay or room years it created, and the\ncategories it added that no other expense uses. A bank file still being sorted\nis discarded, and bills' expenses it changed go back to what they were.",
         "operationId": "delete_import",
         "parameters": [
           {
@@ -2732,6 +2921,190 @@
           }
         }
       },
+      "BankColumns": {
+        "type": "object",
+        "description": "Which column of the file holds what, counted from 0.",
+        "required": [
+          "date",
+          "labels",
+          "amount"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "description": "The amount; only money out when `money_in` is a column of its own.",
+            "minimum": 0
+          },
+          "date": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "date_format": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "How the dates are written, one of the result's `date_formats`. The first that fits when left out."
+          },
+          "labels": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "description": "Joined in this order, with a space between."
+          },
+          "money_in": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "spent_negative": {
+            "type": "boolean",
+            "description": "In a single amount column, whether what you spent is negative."
+          }
+        }
+      },
+      "BankFileResult": {
+        "type": "object",
+        "required": [
+          "saved",
+          "columns",
+          "file_columns",
+          "date_formats",
+          "count",
+          "rows"
+        ],
+        "properties": {
+          "columns": {
+            "$ref": "#/components/schemas/BankColumns"
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "date_formats": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The ways every date in the date column can be read, as in \"%m/%d/%Y\"."
+          },
+          "file_columns": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FileColumn"
+            },
+            "description": "The file's columns: their names, if it has a header, and first values."
+          },
+          "from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Its import's id; null for a preview."
+          },
+          "problem": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why these columns don't work, if they don't. Then there are no rows."
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReadRow"
+            },
+            "description": "Every row, as read."
+          },
+          "saved": {
+            "type": "boolean"
+          },
+          "to": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          }
+        }
+      },
+      "BankRow": {
+        "type": "object",
+        "description": "A row still to save. It becomes an expense once it has a category or a bill.",
+        "required": [
+          "id",
+          "date",
+          "cents",
+          "label",
+          "one_off",
+          "skipped"
+        ],
+        "properties": {
+          "account_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "bill_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The recurring bill it pays, instead of a category."
+          },
+          "category_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "cents": {
+            "$ref": "#/components/schemas/Cents",
+            "description": "Money out. Negative for money in."
+          },
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "label": {
+            "type": "string",
+            "description": "The bank's description."
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "one_off": {
+            "type": "boolean"
+          },
+          "skipped": {
+            "type": "boolean",
+            "description": "Left out: a card payment, a transfer, pay."
+          }
+        }
+      },
       "Bill": {
         "type": "object",
         "required": [
@@ -3366,6 +3739,13 @@
             "type": "integer",
             "format": "int64"
           },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The bank's description, for one from a bank file."
+          },
           "note": {
             "type": [
               "string",
@@ -3601,6 +3981,23 @@
                 "type": "null"
               }
             ]
+          }
+        }
+      },
+      "FileColumn": {
+        "type": "object",
+        "required": [
+          "sample"
+        ],
+        "properties": {
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sample": {
+            "type": "string"
           }
         }
       },
@@ -4029,7 +4426,7 @@
           },
           "layout": {
             "type": "string",
-            "description": "\"wide\", \"long\", \"expenses\", \"pay\" or \"room\" (see docs/IMPORT.md)."
+            "description": "\"wide\", \"long\", \"expenses\", \"pay\", \"room\" or \"bank\" (see docs/IMPORT.md)."
           },
           "name": {
             "type": "string",
@@ -4535,6 +4932,41 @@
           }
         }
       },
+      "NewBankFile": {
+        "type": "object",
+        "required": [
+          "name",
+          "text"
+        ],
+        "properties": {
+          "account_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The account the file is from, set on every row."
+          },
+          "columns": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BankColumns",
+                "description": "Those last used for a file with this header, or a guess, when left out."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string",
+            "description": "The CSV file's text."
+          }
+        }
+      },
       "NewCategory": {
         "type": "object",
         "required": [
@@ -4598,6 +5030,37 @@
           },
           "one_off": {
             "type": "boolean"
+          }
+        }
+      },
+      "OpenBankFile": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "saved",
+          "rows"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Its import's id, to undo it with."
+          },
+          "name": {
+            "type": "string"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RowToSort"
+            },
+            "description": "Rows not saved yet, in the file's order."
+          },
+          "saved": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Rows already saved as expenses."
           }
         }
       },
@@ -5104,6 +5567,97 @@
           "recorded"
         ]
       },
+      "ReadRow": {
+        "type": "object",
+        "required": [
+          "date",
+          "cents",
+          "label"
+        ],
+        "properties": {
+          "cents": {
+            "$ref": "#/components/schemas/Cents",
+            "description": "Money out. Negative for money in."
+          },
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "label": {
+            "type": "string"
+          }
+        }
+      },
+      "Repeats": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "The same row is in an earlier bank file.",
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "file"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "An expense of the same amount within three days.",
+            "required": [
+              "date",
+              "category_id",
+              "kind"
+            ],
+            "properties": {
+              "category_id": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "date": {
+                "type": "string",
+                "format": "date"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "expense"
+                ]
+              },
+              "note": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A recurring bill's expense of the same amount that month.",
+            "required": [
+              "bill_id",
+              "kind"
+            ],
+            "properties": {
+              "bill_id": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "bill"
+                ]
+              }
+            }
+          }
+        ]
+      },
       "Returns": {
         "type": "object",
         "required": [
@@ -5366,6 +5920,53 @@
           }
         }
       },
+      "RowChoice": {
+        "type": "object",
+        "description": "What the user chose for a row. Anything left out is removed.",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "account_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "bill_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The recurring bill it pays, instead of a category. The bill's category and note are used."
+          },
+          "category_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "one_off": {
+            "type": "boolean"
+          },
+          "skipped": {
+            "type": "boolean"
+          }
+        }
+      },
       "RowFlag": {
         "type": "string",
         "enum": [
@@ -5373,6 +5974,29 @@
           "repeat",
           "recorded",
           "bill"
+        ]
+      },
+      "RowToSort": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/BankRow"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "repeats": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Repeats",
+                    "description": "What it looks like a repeat of, if anything."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
         ]
       },
       "Runway": {
@@ -5451,6 +6075,25 @@
             ],
             "format": "int32",
             "description": "Years to project, 1 to 60.",
+            "minimum": 0
+          }
+        }
+      },
+      "SavedRows": {
+        "type": "object",
+        "required": [
+          "saved",
+          "left"
+        ],
+        "properties": {
+          "left": {
+            "type": "integer",
+            "description": "Rows still to sort. The file is finished when there are none.",
+            "minimum": 0
+          },
+          "saved": {
+            "type": "integer",
+            "description": "Rows saved as expenses.",
             "minimum": 0
           }
         }

@@ -6,6 +6,7 @@
   import { centsToInput, parseCents } from '../money';
   import Amount from './Amount.svelte';
   import AccountSelect from './AccountSelect.svelte';
+  import Swatch from './Swatch.svelte';
   import CategoryOptions from './CategoryOptions.svelte';
   import DateInput from './DateInput.svelte';
 
@@ -63,14 +64,24 @@
   </form>
 {/snippet}
 
-{#snippet name(b: { category_id: number; note?: string | null })}
+{#snippet name(b: { category_id: number })}
   {@const c = byId.get(b.category_id)}
-  <span class="group">{c?.group} →</span> {c?.name}{b.note ? `, ${b.note}` : ''}
+  <span class="group">{c?.group} →</span> {c?.name}
+{/snippet}
+
+<!-- Everything after the category, in the form's order. -->
+{#snippet rest(b: Omit<BillEntry, 'category_id'>)}
+  {@const a = data.nw?.accounts.find((l) => l.account.id === b.account_id)?.account}
+  <td class="note">{b.note ?? ''}</td>
+  <td class="r"><Amount cents={b.cents} /></td>
+  <td class="nowrap">{every.includes(b.months as 1) ? t(`bills.every_${b.months as 1}`) : t('bills.every_n', { n: b.months })}</td>
+  <td class="nowrap">{formatDate(b.next)}</td>
+  <td>{#if a}<Swatch colour={a.colour} />{a.name}{/if}</td>
 {/snippet}
 
 {#snippet head()}
   <thead>
-    <tr class="hdr"><th>{t('bills.bill')}</th><th>{t('bills.every')}</th><th>{t('bills.next')}</th><th class="r">{t('expenses.amount')}</th></tr>
+    <tr class="hdr"><th>{t('expenses.category')}</th><th>{t('expenses.note')}</th><th class="r">{t('expenses.amount')}</th><th>{t('bills.every')}</th><th>{t('bills.next')}</th><th>{t('expenses.account')}</th></tr>
   </thead>
 {/snippet}
 
@@ -86,9 +97,7 @@
         {#each bills.suggested as b (`${b.category_id} ${b.note}`)}
           <tr>
             <td>{@render name(b)} <button class="cfp-btn small" type="button" onclick={() => act(() => addBill(b))}>{t('bills.add')}</button></td>
-            <td>{t(`bills.every_${b.months as 1}`)}</td>
-            <td class="nowrap">{formatDate(b.next)}</td>
-            <td class="r"><Amount cents={b.cents} /></td>
+            {@render rest(b)}
           </tr>
         {/each}
       </tbody>
@@ -102,7 +111,7 @@
     {@render head()}
     <tbody>
       <tr class="add" class:open={editing?.id === null}>
-        <td colspan="4">
+        <td colspan="6">
           {#if editing?.id === null}
             {@render fields(editing)}
           {:else}
@@ -112,11 +121,11 @@
       </tr>
       {#each bills.bills as b (b.id)}
         {#if editing?.id === b.id}
-          <tr class="sel"><td colspan="4">{@render fields(editing)}</td></tr>
+          <tr class="sel"><td colspan="6">{@render fields(editing)}</td></tr>
         {:else if deleting === b.id}
           <tr class="err">
-            <td colspan="3">{t('bills.delete_confirm', { name: byId.get(b.category_id)?.name ?? '' })}</td>
-            <td class="r nowrap">
+            <td colspan="4">{t('bills.delete_confirm', { name: byId.get(b.category_id)?.name ?? '' })}</td>
+            <td class="r nowrap" colspan="2">
               <button class="cfp-btn" type="button" onclick={() => act(() => deleteBill(b.id)).then((ok) => ok && (deleting = null))}>{t('bills.delete_yes')}</button>
               <button class="cfp-btn quiet" type="button" onclick={() => (deleting = null)}>{t('accounts.cancel')}</button>
             </td>
@@ -124,13 +133,11 @@
         {:else}
           <tr>
             <td>{@render name(b)} <button class="cfp-btn quiet small hover" type="button" onclick={() => ([editing, deleting] = [fieldsOf(b), null])}>{t('accounts.edit')}</button></td>
-            <td>{every.includes(b.months as 1) ? t(`bills.every_${b.months as 1}`) : t('bills.every_n', { n: b.months })}</td>
-            <td class="nowrap">{formatDate(b.next)}</td>
-            <td class="r"><Amount cents={b.cents} /></td>
+            {@render rest(b)}
           </tr>
         {/if}
       {:else}
-        <tr><td colspan="4" class="cfp-caption">{t('bills.empty')}</td></tr>
+        <tr><td colspan="6" class="cfp-caption">{t('bills.empty')}</td></tr>
       {/each}
     </tbody>
   </table>
@@ -145,6 +152,7 @@
   .date { width: 116px; }
   .add.open td { background: var(--paper); }
   .group { color: var(--ink-3); }
+  .note { overflow-wrap: anywhere; }
   .nowrap { white-space: nowrap; }
   .small { height: 22px; font-size: 12px; margin-left: var(--space-2); }
   .hover { visibility: hidden; }

@@ -1,5 +1,6 @@
 //! Pure calculations: facts in, results out. No I/O.
 
+pub mod bank;
 pub mod bills;
 pub mod cashflow;
 pub mod expenses;
@@ -356,7 +357,7 @@ pub struct ImportBatch {
     pub imported_at: String,
     /// The file name, as given.
     pub name: String,
-    /// "wide", "long", "expenses", "pay" or "room" (see docs/IMPORT.md).
+    /// "wide", "long", "expenses", "pay", "room" or "bank" (see docs/IMPORT.md).
     pub layout: String,
     /// Number of check-ins it created.
     pub check_ins: i64,

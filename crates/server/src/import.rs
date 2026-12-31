@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, HashMap};
 pub type Parsed = Vec<(usize, NewCheckIn)>;
 
 /// "1,234.56", "$1,234.56", "-12", "(12.00)" -> cents. None if not an amount.
-fn parse_amount(s: &str) -> Option<Cents> {
+pub(crate) fn parse_amount(s: &str) -> Option<Cents> {
     let s: String = s.chars().filter(|c| !matches!(c, ' ' | ',' | '$')).collect();
     let (neg, s) = match s.strip_prefix('(').and_then(|s| s.strip_suffix(')')) {
         Some(inner) => (true, inner.to_owned()),
@@ -334,7 +334,7 @@ pub fn expenses(text: &str, accounts: &[Account], categories: &[Category]) -> Re
             new.fixed = fixed;
         }
         let note = (!note.is_empty()).then(|| note.to_owned());
-        out.expenses.push((row, Expense { id: 0, date, cents, category_id, note, account_id, one_off, bill_id: None, confirmed: true }));
+        out.expenses.push((row, Expense { id: 0, date, cents, category_id, note, account_id, one_off, bill_id: None, confirmed: true, label: None }));
     }
     if !unknown.is_empty() {
         return Err(format!("These accounts aren't in Snowbank: {}. Add them first, or leave the account blank.", unknown.join(", ")));

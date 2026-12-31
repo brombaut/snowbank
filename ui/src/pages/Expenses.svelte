@@ -1,35 +1,40 @@
 <script lang="ts">
-  import { addExpense, deleteExpense, fillBills, getBills, getCategories, getExpenses, getSpending, markOneOff, updateExpense, type Bills, type Category, type Expense, type ExpenseEntry, type Spending } from '../api';
-  import { byGroup } from '../categories';
+  import { untrack } from 'svelte';
+  import { addExpense, deleteExpense, fillBills, getBankFiles, getBills, getCategories, getExpenses, markOneOff, updateExpense, type BankFile, type Bills, type Category, type Expense, type ExpenseEntry } from '../api';
   import { data, run } from '../data.svelte';
-  import { formatAmount, formatDate, formatMonthYear, t } from '../i18n';
+  import { formatAmount, formatDate, t } from '../i18n';
   import Amount from '../lib/Amount.svelte';
+  import BankSheet, { type BankSaved } from '../lib/BankSheet.svelte';
+  import BankUpload from '../lib/BankUpload.svelte';
   import BillSheet from '../lib/BillSheet.svelte';
   import CategorySheet from '../lib/CategorySheet.svelte';
   import ExpenseForm from '../lib/ExpenseForm.svelte';
-  import SpendingComparison from '../lib/SpendingComparison.svelte';
-  import SpendingSummary from '../lib/SpendingSummary.svelte';
+  import SpendingFilter from '../lib/SpendingFilter.svelte';
   import { search } from '../search';
   import Tabs from '../lib/Tabs.svelte';
   import ToConfirm from '../lib/ToConfirm.svelte';
+  import Pay from './Pay.svelte';
 
-  /** '' for the overview, 'list', 'bills' or 'categories'. */
+  /** 'bank', 'pay', 'bills' or 'categories'; anything else is the expenses. */
   let { view }: { view: string } = $props();
-  const list = $derived(view === 'list');
-  /** The views of expenses themselves, with their period and category. */
-  const records = $derived(view === '' || list);
+  const list = $derived(!['bank', 'pay', 'bills', 'categories'].includes(view));
+  /** A link can name what to list: #/expenses/list/2026-11/41, or 'all' for the period. */
+  const [, , , linkedPeriod, linkedFilter] = location.hash.split('/');
   let expenses = $state.raw<Expense[]>([]);
   let categories = $state.raw<Category[]>([]);
   let bills = $state.raw<Bills>({ bills: [], suggested: [] });
+  let files = $state.raw<BankFile[]>([]);
   let loaded = $state(false);
+  /** What the last save of a bank file did, until something else is done there. */
+  let saved = $state.raw<BankSaved | null>(null);
 
   /** What the dates start with: '' for all, '2026' or '2026-11'. */
   let period = $state('');
   /** 'all', 'g:Food' for a group, or a category id. */
-  let filter = $state('all');
+  let filter = $state(linkedFilter || 'all');
   /** Words to find among all expenses, whatever the period and category. */
   let typed = $state('');
-  const searching = $derived(list && typed.trim() !== '');
+  const searching = $derived(typed.trim() !== '');
   type Column = 'date' | 'category' | 'note' | 'account' | 'cents';
   let sort = $state<{ by: Column; up: boolean }>({ by: 'date', up: false });
   /** Rows shown until the rest is asked for. */
@@ -47,15 +52,26 @@
 
   async function load() {
     await fillBills();
-    [categories, expenses, bills] = await Promise.all([getCategories(), getExpenses(), getBills()]);
+    [categories, expenses, bills, files] = await Promise.all([getCategories(), getExpenses(), getBills(), getBankFiles()]);
   }
 
-  // Opens on the latest month with expenses.
+  // Opens on the linked period, or the latest month with expenses.
   run(async () => {
     await load();
-    period = latest();
+    period = linkedPeriod === 'all' ? '' : linkedPeriod || latest();
     loaded = true;
     return false;
+  });
+
+  // A sheet of a bank file keeps its own copy of the rows, so coming back to them reads them again.
+  $effect(() => {
+    if (view !== 'bank' || !untrack(() => loaded)) return;
+    files = [];
+    saved = null;
+    run(async () => {
+      await load();
+      return false;
+    });
   });
 
   /** Runs an API action and reloads this page's records, which no other page's figures use. */
@@ -75,13 +91,6 @@
     for (const e of expenses) m.set(e.category_id, (m.get(e.category_id) ?? 0) + 1);
     return m;
   });
-  /** Year -> its months with expenses, newest first. */
-  const months = $derived.by(() => {
-    const m = new Map<string, Set<string>>();
-    for (const { date } of expenses) m.set(date.slice(0, 4), (m.get(date.slice(0, 4)) ?? new Set()).add(date.slice(0, 7)));
-    return [...m];
-  });
-
   const inFilter = (id: number) => filter === 'all' || filter === String(id) || filter === `g:${byId.get(id)?.group}`;
   const listed = $derived(searching ? search(expenses, typed, byId, accountName) : expenses.filter((e) => e.date.startsWith(period) && inFilter(e.category_id)));
   /** Sorted; expenses come newest first, which ties keep. Empty text goes last. */
@@ -119,44 +128,16 @@
     if (filter !== 'all' && !categories.some((c) => inFilter(c.id))) filter = 'all';
   });
 
-  /** How many months the chart shows; all is more than anyone has. */
-  const ALL = 1200;
-  let months_shown = $state(12);
-  /** Months from the first expense to the last. */
-  const recorded = $derived.by(() => {
-    if (!expenses.length) return 0;
-    const n = (d: string) => Number(d.slice(0, 4)) * 12 + Number(d.slice(5, 7));
-    return n(expenses[0].date) - n(expenses[expenses.length - 1].date) + 1;
-  });
-  /** The ranges that show less than everything, then all. */
-  const ranges = $derived(
-    recorded <= 12
-      ? []
-      : [
-          ...([[12, 'chart.range_1y'], [24, 'chart.range_2y'], [36, 'chart.range_3y'], [60, 'chart.range_5y']] as const).filter(([n]) => n < recorded),
-          [ALL, 'chart.range_all'] as const,
-        ],
-  );
-
-  let report = $state.raw<Spending | null>(null);
-  // The figures for the period and category shown, again whenever a record changes.
-  $effect(() => {
-    if (!loaded || !expenses.length) {
-      report = null;
-      return;
-    }
-    let current = true;
-    getSpending(period, filter, months_shown).then(
-      (r) => current && (report = r),
-      (e) => current && (data.error = String(e.message ?? e)),
-    );
-    return () => (current = false);
-  });
-
   /** Shows a saved expense if the period or category shown would leave it out. */
   function reveal(e: ExpenseEntry) {
     if (!e.date.startsWith(period)) period = e.date.slice(0, 7);
     if (!inFilter(e.category_id)) filter = 'all';
+  }
+
+  /** Lists the period a bank file's saved expenses are in: their month, their year, or all. */
+  function revealSaved(dates: string[]) {
+    period = [7, 4].map((n) => dates[0].slice(0, n)).find((p) => dates.every((d) => d.startsWith(p))) ?? '';
+    [filter, typed] = ['all', ''];
   }
 
   async function add(e: ExpenseEntry) {
@@ -199,14 +180,14 @@
           </td>
         </tr>
       {:else}
-        <tr>
+        <tr class:flag={!e.confirmed}>
           <td class="nowrap">{formatDate(e.date)}</td>
           <td>
-            <span class="group">{c?.group} →</span> {c?.name}{#if !e.confirmed}<span class="cfp-caption">, {t('bills.to_confirm')}</span>{/if}{#if e.one_off}<span class="cfp-caption">, {t('expenses.one_off')}</span>{/if}
+            <span class="group">{c?.group} →</span> {c?.name}{#if !e.confirmed}&nbsp;<span class="cfp-badge flag">{t('bills.to_confirm')}</span>{/if}{#if e.one_off}<span class="cfp-caption">, {t('expenses.one_off')}</span>{/if}
             <button class="cfp-btn quiet small" type="button" onclick={() => ([editing, deleting] = [key, null])}>{t('accounts.edit')}</button>
             <button class="cfp-btn quiet small" type="button" onclick={() => act(() => markOneOff([e.id], !e.one_off))}>{t(e.one_off ? 'expenses.not_one_off' : 'expenses.one_off')}</button>
           </td>
-          <td class="note">{e.note ?? ''}</td>
+          <td class="note">{e.note ?? ''}{#if e.label}<span class="cfp-caption label">{e.label}</span>{/if}</td>
           <td>{accountName(e.account_id)}</td>
           <td class="r"><Amount cents={e.cents} /></td>
         </tr>
@@ -227,44 +208,51 @@
   </thead>
 {/snippet}
 
+{#snippet tabs()}
+  <Tabs page="expenses" on={list ? '' : view} tabs={[
+    { path: '', name: t('expenses.title') }, { path: 'bank', name: t('bank.title') }, { path: 'pay', name: t('nav.pay') },
+    { path: 'bills', name: t('expenses.view.bills') }, { path: 'categories', name: t('expenses.view.categories') },
+  ]} />
+{/snippet}
+
+{#if view === 'pay'}
+  <Pay {tabs} />
+{:else}
 <header class="cfp-pagehead">
   <div>
-    <h1 class="cfp-display">{t('expenses.title')}</h1>
+    <h1 class="cfp-display">{t('nav.expenses')}</h1>
   </div>
-  <div class="tools">
-    {#if records && expenses.length}
-      {#if list}<input class="cfp-input find" type="search" autocomplete="off" placeholder={t('expenses.search')} aria-label={t('expenses.search')} bind:value={typed} />{/if}
-      <select class="cfp-input" aria-label={t('expenses.category')} disabled={searching} bind:value={filter}>
-        <option value="all">{t('expenses.all_categories')}</option>
-        {#each byGroup(categories) as [group, list] (group)}
-          <optgroup label={group}>
-            <option value="g:{group}">{t('expenses.all_of', { name: group })}</option>
-            {#each list as c (c.id)}<option value={String(c.id)}>{c.name}</option>{/each}
-          </optgroup>
-        {/each}
-      </select>
-      <select class="cfp-input" aria-label={t('expenses.period')} disabled={searching} bind:value={period}>
-        <option value="">{t('expenses.all_dates')}</option>
-        {#each months as [year, list] (year)}
-          <optgroup label={year}>
-            <option value={year}>{t('expenses.all_of', { name: year })}</option>
-            {#each [...list] as m (m)}<option value={m}>{formatMonthYear(`${m}-01`)}</option>{/each}
-          </optgroup>
-        {/each}
-      </select>
+  {#if list}<div class="tools">
+    {#if expenses.length}
+      <input class="cfp-input find" type="search" autocomplete="off" placeholder={t('expenses.search')} aria-label={t('expenses.search')} bind:value={typed} />
+      <SpendingFilter {expenses} {categories} bind:period bind:filter disabled={searching} />
     {/if}
-    {#if records && !adding}
+    {#if !adding}
       <button class="cfp-btn primary" type="button" onclick={() => ([adding, editing, deleting] = [true, null, null])}>{t('expenses.add')}</button>
     {/if}
-  </div>
+  </div>{/if}
 </header>
-<Tabs page="expenses" on={view} tabs={[
-  { path: '', name: t('tab.overview') }, { path: 'list', name: t('expenses.view.list') },
-  { path: 'bills', name: t('expenses.view.bills') }, { path: 'categories', name: t('expenses.view.categories') },
-]} />
+{@render tabs()}
 
 {#if loaded && view === 'categories'}
   <CategorySheet {categories} {counts} {act} />
+{:else if loaded && view === 'bank'}
+  <BankUpload added={() => ((saved = null), load())} />
+  {#if saved}
+    {@const { name, saved: n, left, dates } = saved}
+    <div class="cfp-note saved" role="status" {@attach (el) => el.scrollIntoView({ block: 'nearest' })}>
+      <p>
+        {#if n}
+          <b>{t(n === 1 ? 'bank.saved_one' : 'bank.saved', { n, name })}</b>
+          {t(left === 0 ? 'bank.saved_done' : left === 1 ? 'bank.saved_left_one' : 'bank.saved_left', { n: left })}
+          <a href="#/expenses" onclick={() => revealSaved(dates)}>{t('bank.see_saved')}</a>
+        {:else}<b>{t('bank.finished', { name })}</b>{/if}
+      </p>
+      <button class="cfp-btn quiet" type="button" onclick={() => (saved = null)}>{t('bank.dismiss')}</button>
+    </div>
+  {/if}
+  <!-- A new list from the server makes a new sheet. -->
+  {#each files as file (file)}<BankSheet {file} bills={bills.bills} {categories} {byId} changed={load} saved={(x) => (saved = x)} />{/each}
 {:else if loaded && view === 'bills'}
   <BillSheet {bills} {categories} {byId} {act} />
 {:else if loaded}
@@ -278,13 +266,6 @@
     </section>
   {/if}
   {#if unconfirmed.length && !searching}<ToConfirm expenses={unconfirmed} {byId} {act} />{/if}
-  {#if !list && report}
-    <SpendingSummary {report} {period} choose={(p) => (period = p)} {ranges} bind:months={months_shown} />
-    {#if !/^\d+$/.test(filter)}
-      {#key filter}<SpendingComparison {report} month={period.length === 7} open={filter !== 'all'} pick={(id) => { filter = String(id); location.hash = '#/expenses/list'; }} />{/key}
-    {/if}
-  {/if}
-  {#if list || !expenses.length}
   <section class="cfp-panel sheet">
     <header><h2 class="cfp-heading">{t(searching ? 'expenses.found' : 'expenses.title')}</h2>
       {#if (searching || filter !== 'all') && shown.length}
@@ -309,7 +290,7 @@
       </tbody>
     </table>
   </section>
-  {/if}
+{/if}
 {/if}
 
 <style>
@@ -322,15 +303,25 @@
     justify-content: flex-end;
     gap: var(--space-2);
   }
+  .saved {
+    align-items: center;
+    justify-content: space-between;
+    background: var(--ice-tint);
+    border-color: var(--ice);
+  }
+  .saved a {
+    color: var(--ice);
+  }
+  .saved p {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
   .marks {
     margin-left: auto;
     margin-right: var(--space-4);
   }
   .find {
     width: 150px;
-  }
-  .tools select {
-    max-width: 140px;
   }
   .sort {
     all: unset;
@@ -363,6 +354,9 @@
   }
   .note {
     overflow-wrap: anywhere;
+  }
+  .label {
+    display: block;
   }
   .nowrap {
     white-space: nowrap;

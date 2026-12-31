@@ -18,6 +18,7 @@ fn read_expense(r: &Row) -> Result<Expense> {
         bill_id: r.get(6)?,
         confirmed: r.get(7)?,
         one_off: r.get(8)?,
+        label: r.get(9)?,
     })
 }
 
@@ -70,6 +71,7 @@ impl Store {
         if let Some(to) = move_to {
             tx.execute("UPDATE expenses SET category_id = ?2 WHERE category_id = ?1", [id, to])?;
             tx.execute("UPDATE bills SET category_id = ?2 WHERE category_id = ?1", [id, to])?;
+            tx.execute("UPDATE bank_rows SET category_id = ?2 WHERE category_id = ?1", [id, to])?;
         }
         tx.execute("DELETE FROM categories WHERE id = ?1", [id])?;
         tx.commit()
@@ -79,7 +81,7 @@ impl Store {
     /// that filter out.
     pub fn expenses(&self, from: Option<NaiveDate>, to: Option<NaiveDate>, category_id: Option<i64>) -> Result<Vec<Expense>> {
         let mut stmt = self.conn.prepare(
-            "SELECT id, date, cents, category_id, note, account_id, bill_id, confirmed, one_off FROM expenses
+            "SELECT id, date, cents, category_id, note, account_id, bill_id, confirmed, one_off, label FROM expenses
              WHERE (?1 IS NULL OR date >= ?1) AND (?2 IS NULL OR date <= ?2) AND (?3 IS NULL OR category_id = ?3)
              ORDER BY date DESC, id DESC",
         )?;
@@ -88,7 +90,7 @@ impl Store {
 
     pub fn expense(&self, id: i64) -> Result<Option<Expense>> {
         self.conn
-            .query_row("SELECT id, date, cents, category_id, note, account_id, bill_id, confirmed, one_off FROM expenses WHERE id = ?1", [id], read_expense)
+            .query_row("SELECT id, date, cents, category_id, note, account_id, bill_id, confirmed, one_off, label FROM expenses WHERE id = ?1", [id], read_expense)
             .optional()
     }
 

@@ -61,6 +61,10 @@ move items between the other lists as plans change.
 | 28 Dec 2026 | First round of walkthrough fixes. Net worth: dates in the card headings, "Total added" in place of "Saved", accounts chart and table side by side. Milestones: investments by account, with what counts, what doesn't, and what each account held at each milestone. Investing pace: cards with recorded figures only, a plain table by year, and no room runway. Contribution room: every year from an imported history, with room carried over, added, used and left. Cash flow: one period picker |
 | 30 Dec 2026 | Cash flow, Expenses and Pay reworked after the walkthrough. Cash flow shows where income went (taxes, other deductions, spent, invested, left over) for a period, and by month or year; Left over now takes off what was invested, without counting group RRSP contributions taken from pay twice. Pay is a view of Cash flow. Expenses has an overview, with its list, bills and categories as their own views; clicking a category lists its expenses; the comparisons are in the Spent card. Net worth: one average line on the monthly change chart |
 | 31 Dec 2026 | Check-in: quick add of money moved from a changed account's row; Money in and Money out greyed out where they don't apply; "Contributed from / Withdrawn to" in place of "From / to". Account dropdowns, on expenses and bills too, show each account's colour |
+| 31 Dec 2026 | Viewing and entering split. Cash flow is for looking: an overview, spending and pay. Expenses & pay is for entering: expenses, pay, bills and categories. Bills list every field in its own column, and expenses still to confirm are coloured |
+| 31 Dec 2026 | Bank files, brought forward from after Beta: a CSV from a bank or card, with only a date, an amount and a label, is read with the columns you pick, then sorted row by row or several at once into categories or bills, with rows to skip and possible repeats marked. It can be done over several sittings, and undone |
+| 31 Dec 2026 | Cash flow: each bar of the income chart has a line at that month's income, so it shows whether the parts add up to it or pass it. The tables start from income, show what was available to invest, and end at what was added to or taken from cash |
+| 31 Dec 2026 | Bank files: saving says how many expenses were saved and how many transactions are left, with a link to the saved ones |
 
 **Now**: Alpha in real use. Real net worth data goes in, and feedback is
 fixed as it comes.
@@ -450,10 +454,11 @@ tracking. Built in this order; each step is useful on its own.
 ### 3. Cash flow
 
 - For a month, a year or all dates: the savings rate and where income
-  went (taxes, other deductions, spent, invested, left over), compared
+  went (taxes, other deductions, spent, invested, added to cash), compared
   with earlier months.
 - Charts: savings rate, and income by month or year over a sheet.
-- Pay is recorded in a view of the same page.
+- Spending and pay each have a view of the same page, to look at only;
+  both are entered on Expenses & pay.
 - Invested comes from the contributions already recorded in check-ins.
 
 ### 4. Expense entry
@@ -462,6 +467,9 @@ tracking. Built in this order; each step is useful on its own.
   categories and notes.
 - **Recurring bills** (rent, insurance, subscriptions) fill themselves in
   on their date, to be confirmed or edited.
+- **Bank files**: a CSV with a date, an amount and the bank's label is
+  sorted into categories and bills in the app, over as many sittings as
+  it takes. Columns are picked once per bank.
 
 ### 5. Spending
 
@@ -677,8 +685,7 @@ bottleneck.
 
 - **Transaction-tracked accounts**, with the bank's balance entered at
   check-in and the gap from the app's own balance shown and resolved.
-- **Bank/card file import**: CSV and OFX/QFX, column mapping remembered
-  per institution, duplicates skipped, undoable as a batch.
+- **Bank/card file import**: OFX/QFX (CSV files come with Beta).
 - **Transfer matching**: the two sides of a transfer are one record, and
   a transfer into an investment account fills in its contribution.
 - **Payee cleanup and memory**: readable payee names, each remembering

@@ -35,7 +35,8 @@ pub struct SuggestedBill {
     pub next: NaiveDate,
 }
 
-fn month(d: NaiveDate) -> i32 {
+/// A number per month, one apart from the next.
+pub fn month(d: NaiveDate) -> i32 {
     d.year() * 12 + d.month0() as i32
 }
 

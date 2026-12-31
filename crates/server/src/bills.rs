@@ -21,7 +21,7 @@ pub(crate) struct AsOf {
 }
 
 impl AsOf {
-    fn today(&self) -> NaiveDate {
+    pub(crate) fn today(&self) -> NaiveDate {
         self.as_of.unwrap_or_else(|| chrono::Local::now().date_naive())
     }
 }

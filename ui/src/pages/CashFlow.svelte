@@ -4,11 +4,13 @@
   import { formatHeadline, formatMonthYear, formatSpan, t } from '../i18n';
   import Amount from '../lib/Amount.svelte';
   import FlowChart from '../lib/FlowChart.svelte';
-  import { flowParts } from '../lib/flowParts';
+  import { available, flowParts } from '../lib/flowParts';
   import IncomeChart from '../lib/IncomeChart.svelte';
   import Tabs from '../lib/Tabs.svelte';
-  import Pay from './Pay.svelte';
+  import PayView from './PayView.svelte';
+  import SpendingView from './SpendingView.svelte';
 
+  /** '' for the overview, 'spending' or 'pay'. */
   let { view }: { view: string } = $props();
 
   /** '2026-11' (shown among the last 12 months), '2026' or 'all'; '' until the first answer names the last month that is over. */
@@ -20,8 +22,6 @@
   const filled = fillBills();
 
   $effect(() => {
-    // Again on coming back from Pay, whose changes count here.
-    if (view === 'pay') return;
     let current = true;
     const p = period;
     filled.then(() => getCashFlow(p, 12)).then(
@@ -53,7 +53,7 @@
   const points = (v: number) => t('pay.points', { n: v.toFixed(1) });
 
   const tiles = $derived(
-    (['income', 'spent', 'invested', 'left'] as const).map((k) => ({ k, value: (f: Flow) => Math.round(f[k] / 100) * 100, format: dollars, up: k !== 'spent' })),
+    (['income', 'spent', 'available', 'invested'] as const).map((k) => ({ k, value: (f: Flow) => Math.round((k === 'available' ? available(f) : f[k]) / 100) * 100, format: dollars, up: k !== 'spent' })),
   );
   const columns = $derived(r?.columns ?? []);
   /** The chart has a column per year. */
@@ -63,8 +63,8 @@
     const i = columns.findIndex((c) => key(c.from) === period);
     return i < 0 ? null : i;
   });
-  const shownParts = $derived(flowParts.filter((p) => r && r.total[p.key] !== 0));
-  const most = $derived(Math.max(1, ...shownParts.map((p) => r?.total[p.key] ?? 0)));
+  const shownParts = $derived(flowParts.filter((p) => r && p.key !== 'left' && p.key !== 'own' && r.total[p.key] !== 0));
+  const most = $derived(Math.max(1, ...flowParts.map((p) => r?.total[p.key] ?? 0)));
   const share = (cents: number, of: number) => (of > 0 ? `${((cents / of) * 100).toFixed(0)}%` : '—');
 </script>
 
@@ -77,12 +77,24 @@
   </span></span>
 {/snippet}
 
+<!-- A row of the breakdown; a result, without a bar, when it has no fill. -->
+{#snippet part(name: string, cents: number, income: number, fill?: string)}
+  <tr class:total={!fill}>
+    <td class="nowrap">{name}</td>
+    <td class="chart">{#if fill}<div class="bar" style:width="{(Math.max(0, cents) / most) * 100}%" style:background="var(--{fill})"></div>{/if}</td>
+    <td class="r"><Amount {cents} whole /></td>
+    <td class="r cfp-num">{share(cents, income)}</td>
+  </tr>
+{/snippet}
+
 {#snippet tabs()}
-  <Tabs page="cash-flow" on={view} tabs={[{ path: '', name: t('tab.overview') }, { path: 'pay', name: t('nav.pay') }]} />
+  <Tabs page="cash-flow" on={view} tabs={[{ path: '', name: t('tab.overview') }, { path: 'spending', name: t('flow.spending') }, { path: 'pay', name: t('nav.pay') }]} />
 {/snippet}
 
 {#if view === 'pay'}
-  <Pay {tabs} />
+  <PayView {tabs} />
+{:else if view === 'spending'}
+  <SpendingView {tabs} />
 {:else}
 <header class="cfp-pagehead">
   <div>
@@ -117,13 +129,14 @@
     {#each tiles as x (x.k)}
       <div>
         <span class="cfp-label">{t(`flow.${x.k}`)}</span>
-        <span class="cfp-num-lg">{x.format(r.total[x.k])}</span>
+        <span class="cfp-num-lg">{x.format(x.value(r.total))}</span>
         {#if x.k === 'invested' && r.total.employer}<span class="cfp-caption">{t('flow.from_employer', { amount: x.format(r.total.employer) })}</span>{/if}
+        {#if x.k === 'invested'}<span class="cfp-caption">{t(r.total.left < 0 ? 'flow.short_amount' : 'flow.left_amount', { amount: x.format(Math.abs(r.total.left)) })}</span>{/if}
         {#if compared}
           {#if r.previous}{@render than(x.value(r.total), x.value(r.previous), month ? 'month' : 'year', x.format, x.up)}{/if}
           {#if r.average}
             {#if month}{@render than(x.value(r.total), x.value(r.average), 'average', x.format, x.up)}
-            {:else}<span class="cfp-caption">{t('flow.average', { amount: x.format(r.average[x.k]) })}</span>{/if}
+            {:else}<span class="cfp-caption">{t('flow.average', { amount: x.format(x.value(r.average)) })}</span>{/if}
           {/if}
         {/if}
       </div>
@@ -135,17 +148,13 @@
       <header><h2 class="cfp-heading">{t('flow.breakdown')}</h2><span class="cfp-caption">{formatSpan(r.from, r.to)}</span></header>
       <table class="cfp-sheet">
         <tbody>
-          {#each shownParts as p (p.key)}
-            {@const cents = r.total[p.key]}
-            <tr>
-              <td class="nowrap">{t(`flow.${p.key}`)}</td>
-              <td class="chart"><div class="bar" style:width="{(Math.max(0, cents) / most) * 100}%" style:background="var(--{p.fill})"></div></td>
-              <td class="r"><Amount {cents} whole /></td>
-              <td class="r cfp-num">{share(cents, r.total.income)}</td>
-            </tr>
-          {/each}
-          <tr class="total"><td>{t('flow.income')}</td><td></td><td class="r"><Amount cents={r.total.income} whole /></td><td class="r cfp-num">{share(r.total.income, r.total.income)}</td></tr>
+          <!-- Read as a sum: income, less what went out, could be invested; less what was, went to cash. -->
+          <tr class="start"><td>{t('flow.income')}</td><td></td><td class="r"><Amount cents={r.total.income} whole /></td><td class="r cfp-num">{share(r.total.income, r.total.income)}</td></tr>
           {#if r.total.other}<tr><td class="nowrap">{t('flow.of_which_other')}</td><td></td><td class="r"><Amount cents={r.total.other} whole /></td><td></td></tr>{/if}
+          {#each shownParts as p (p.key)}{@render part(`− ${t(`flow.${p.key}`)}`, r.total[p.key], r.total.income, p.fill)}{/each}
+          {@render part(`= ${t('flow.available')}`, available(r.total), r.total.income)}
+          {@render part(`− ${t('flow.own')}`, r.total.own, r.total.income, 'chart-invested')}
+          {@render part(`= ${t(r.total.left < 0 ? 'flow.short' : 'flow.left')}`, Math.abs(r.total.left), r.total.income)}
           {#if r.total.employer}<tr><td class="nowrap">{t('flow.employer')}</td><td></td><td class="r"><Amount cents={r.total.employer} whole /></td><td></td></tr>{/if}
         </tbody>
       </table>
@@ -173,6 +182,7 @@
   .legend { margin: 0; padding: 0; list-style: none; }
   .legend li { display: flex; align-items: center; gap: var(--space-2); }
   .avg { width: 16px; border-top: 2px dashed var(--ink-2); }
+  .start { font-weight: 600; }
   .nowrap { white-space: nowrap; }
   .chart { width: 45%; }
   .bar { height: 14px; }

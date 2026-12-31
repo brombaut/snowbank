@@ -40,7 +40,7 @@
     <tbody>
       {#each expenses as e (e.id)}
         {@const c = byId.get(e.category_id)}
-        <tr>
+        <tr class="flag">
           <td class="nowrap">{formatDate(e.date)}</td>
           <td class="wide"><span class="group">{c?.group} →</span> {c?.name}{e.note ? `, ${e.note}` : ''}</td>
           <td class="r nowrap">

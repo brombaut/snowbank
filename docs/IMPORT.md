@@ -3,8 +3,9 @@
 Snowbank imports past balances from a CSV file in one of two layouts
 (wide and long), past expenses in a third, past pay in a fourth and past
 contribution room in a fifth.
-There is no column mapping: a file in any other layout is converted once,
-with a script or an AI agent, using this page.
+For these there is no column mapping: a file in any other layout is
+converted once, with a script or an AI agent, using this page. A file
+from a bank is different: see [Bank files](#bank-files).
 
 Before importing, add the accounts (on the Accounts screen or with
 `POST /api/accounts`). Column and account names are matched to account
@@ -177,3 +178,32 @@ curl -X POST 'http://127.0.0.1:4310/api/imports?layout=wide&name=history.csv&pre
 - Errors name the row and column: `Row 3, column “TFSA”: “12,34x” is not
   an amount.`
 - `GET /api/imports` lists imports; `DELETE /api/imports/{id}` undoes one.
+
+## Bank files
+
+A CSV file from a bank or credit card, on the Bank files view of
+Expenses & pay (or `POST /api/bank-files`). It needs a date, an amount and
+a label, the bank's description. The rows are sorted in Snowbank before
+they become expenses.
+
+- **Columns** are picked when the file is added, starting from a guess, and
+  remembered for the next file with the same header. The label can join
+  several columns, such as a store's name and its city. The amount can be one
+  column, with spending positive or negative, or two, for money out and
+  money in. The header can be missing, or have lines above it. Commas,
+  semicolons and tabs all work, and so do decimal commas (`45,67`).
+- **Dates** can be written in most ways banks do. When every date could be
+  read month first or day first, you choose which.
+- **Sorting:** each row gets a category or a recurring bill, one at a time or
+  several at once, or is skipped (a card payment, a transfer, pay). Choices
+  are saved as they are made.
+- **Bills:** a row assigned to a bill becomes that bill's expense for the
+  month, at the row's date and amount. If the bill already filled one in,
+  that one is confirmed. A bill takes one row a month.
+- **Possible repeats** are marked, not left out: a row an earlier bank file
+  had too, a bill's expense of the same amount that month, or any expense
+  of the same amount within three days.
+- **Saving** turns the sorted rows into expenses, which keep the label. Rows
+  not sorted yet stay for later. The file is finished when none are left.
+- **Undoing** it deletes the expenses it added, and puts back the bills'
+  expenses it changed.

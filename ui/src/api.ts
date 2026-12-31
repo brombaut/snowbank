@@ -156,3 +156,13 @@ export const deleteBill = (id: number) => call<void>('DELETE', `/api/bills/${id}
 /** Records the bills that have come due, for the pages that show expenses. */
 export const fillBills = () => call<S['Filled']>('POST', '/api/bills/fill');
 export const confirmExpense = (id: number, cents: number) => call<Expense>('POST', `/api/expenses/${id}/confirm`, { cents });
+
+export type BankColumns = S['BankColumns'];
+export type BankFileResult = S['BankFileResult'];
+export type BankFile = S['OpenBankFile'];
+export type BankRow = S['RowToSort'];
+/** Reads a bank's file, and unless previewing keeps its rows to sort. */
+export const addBankFile = (body: S['NewBankFile'], preview: boolean) => call<BankFileResult>('POST', `/api/bank-files${preview ? '?preview=true' : ''}`, body);
+export const getBankFiles = () => call<BankFile[]>('GET', '/api/bank-files');
+export const sortBankRows = (body: S['RowChoice'][]) => call<void>('PUT', '/api/bank-files/rows', body);
+export const saveBankFile = (id: number) => call<S['SavedRows']>('POST', `/api/bank-files/${id}/save`);

@@ -1,5 +1,6 @@
 //! JSON API and the embedded web UI.
 
+mod bank;
 mod bills;
 mod cashflow;
 mod expenses;
@@ -62,6 +63,9 @@ pub fn app(store: Store) -> Router {
         .route("/api/bills", get(bills::list_bills).post(bills::add_bill))
         .route("/api/bills/fill", axum::routing::post(bills::fill_bills))
         .route("/api/bills/{id}", axum::routing::put(bills::update_bill).delete(bills::delete_bill))
+        .route("/api/bank-files", get(bank::list_bank_files).post(bank::add_bank_file))
+        .route("/api/bank-files/rows", axum::routing::put(bank::sort_bank_rows))
+        .route("/api/bank-files/{id}/save", axum::routing::post(bank::save_bank_file))
         .route("/api/spending", get(expenses::spending))
         .route("/api/expenses/{id}", axum::routing::put(expenses::update_expense).delete(expenses::delete_expense))
         .route("/api/cash-flow", get(cashflow::cash_flow))
@@ -81,7 +85,7 @@ pub fn app(store: Store) -> Router {
 #[derive(OpenApi)]
 #[openapi(
     info(title = "Snowbank API", description = "Local API of a Snowbank server. Amounts are integer cents; dates are YYYY-MM-DD."),
-    paths(list_accounts, add_account, update_account, list_check_ins, add_check_in, get_draft, put_draft, delete_draft, finish_draft, delete_check_in, list_imports, add_import, delete_import, net_worth, change, history, pace, get_pace_assumptions, put_pace_assumptions, get_profile, put_profile, list_loans, set_loan, export_json, export_csv, expenses::export_expenses, room_report, list_room_starts, add_room_start, delete_room_start, expenses::list_categories, expenses::add_category, expenses::update_category, expenses::rename_group, expenses::delete_category, expenses::list_expenses, expenses::add_expense, expenses::update_expense, expenses::delete_expense, expenses::mark_one_off, expenses::spending, bills::list_bills, bills::add_bill, bills::update_bill, bills::delete_bill, bills::fill_bills, bills::confirm_expense, milestones, cashflow::cash_flow, pay::list_pay, pay::pay_years, pay::pay_report, pay::add_pay, pay::update_pay, pay::delete_pay, pay::export_pay, status, set_data_folder)
+    paths(list_accounts, add_account, update_account, list_check_ins, add_check_in, get_draft, put_draft, delete_draft, finish_draft, delete_check_in, list_imports, add_import, delete_import, net_worth, change, history, pace, get_pace_assumptions, put_pace_assumptions, get_profile, put_profile, list_loans, set_loan, export_json, export_csv, expenses::export_expenses, room_report, list_room_starts, add_room_start, delete_room_start, expenses::list_categories, expenses::add_category, expenses::update_category, expenses::rename_group, expenses::delete_category, expenses::list_expenses, expenses::add_expense, expenses::update_expense, expenses::delete_expense, expenses::mark_one_off, expenses::spending, bills::list_bills, bills::add_bill, bills::update_bill, bills::delete_bill, bills::fill_bills, bills::confirm_expense, bank::add_bank_file, bank::list_bank_files, bank::sort_bank_rows, bank::save_bank_file, milestones, cashflow::cash_flow, pay::list_pay, pay::pay_years, pay::pay_report, pay::add_pay, pay::update_pay, pay::delete_pay, pay::export_pay, status, set_data_folder)
 )]
 pub struct ApiDoc;
 
@@ -640,14 +644,15 @@ async fn add_import(State(s): State<AppState>, Query(q): Query<ImportQuery>, tex
     Ok((StatusCode::CREATED, Json(res)))
 }
 
-/// History imports, newest first.
+/// History imports, newest first. A bank file is one once all its rows are sorted.
 #[utoipa::path(get, path = "/api/imports", responses((status = 200, body = Vec<ImportBatch>)))]
 async fn list_imports(State(s): State<AppState>) -> ApiResult<Json<Vec<ImportBatch>>> {
     Ok(Json(s.lock().unwrap().imports()?))
 }
 
 /// Undoes an import: deletes the check-ins, expenses, pay or room years it created, and the
-/// categories it added that no other expense uses.
+/// categories it added that no other expense uses. A bank file still being sorted
+/// is discarded, and bills' expenses it changed go back to what they were.
 #[utoipa::path(delete, path = "/api/imports/{id}", responses(
     (status = 204, description = "Undone"),
     (status = 404, body = ErrorBody),

@@ -33,4 +33,6 @@ pub struct Expense {
     pub bill_id: Option<i64>,
     /// False for one a bill filled in, until the user confirms or edits it.
     pub confirmed: bool,
+    /// The bank's description, for one from a bank file.
+    pub label: Option<String>,
 }

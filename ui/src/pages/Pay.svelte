@@ -1,11 +1,11 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import { addPay, deletePay, getPay, getPayReport, getPayYears, updatePay, type Pay, type PayEntry, type PayReport, type YearPay } from '../api';
+  import { addPay, deletePay, getPay, getPayYears, updatePay, type Pay, type PayEntry, type YearPay } from '../api';
   import { data, run } from '../data.svelte';
   import { formatAmount, formatDate, t } from '../i18n';
   import Amount from '../lib/Amount.svelte';
   import PayForm from '../lib/PayForm.svelte';
-  import PaySummary from '../lib/PaySummary.svelte';
+  import YearSelect from '../lib/YearSelect.svelte';
 
   let { tabs }: { tabs: Snippet } = $props();
 
@@ -43,21 +43,6 @@
     return !data.error;
   }
 
-  let report = $state.raw<PayReport | null>(null);
-  // The figures for the year shown, again whenever a record changes.
-  $effect(() => {
-    if (!loaded || !pay.length) {
-      report = null;
-      return;
-    }
-    let current = true;
-    getPayReport(year).then(
-      (r) => current && (report = r),
-      (e) => current && (data.error = String(e.message ?? e)),
-    );
-    return () => (current = false);
-  });
-
   const shown = $derived(pay.filter((p) => p.date.startsWith(year)));
 
   /** Saves, then shows the pay if the year shown would leave it out. */
@@ -68,22 +53,16 @@
   }
 </script>
 
-<!-- A view of Cash flow. -->
+<!-- A view of Expenses & pay. -->
 <header class="cfp-pagehead">
   <div>
-    <h1 class="cfp-display">{t('flow.title')}</h1>
+    <h1 class="cfp-display">{t('nav.expenses')}</h1>
   </div>
-  {#if years.length}
-    <select class="cfp-input" aria-label={t('pay.year')} bind:value={year}>
-      <option value="">{t('pay.all_years')}</option>
-      {#each years as y (y.year)}<option value={String(y.year)}>{y.year}</option>{/each}
-    </select>
-  {/if}
+  <YearSelect {years} bind:year />
 </header>
 {@render tabs()}
 
 {#if loaded}
-  {#if report}<PaySummary {report} years={!year} />{/if}
   <section class="cfp-panel sheet">
     <header><h2 class="cfp-heading">{t('pay.title')}</h2><span class="cfp-num">{shown.length}</span></header>
     <div class="scroll">

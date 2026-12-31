@@ -28,7 +28,7 @@ worth, change, savings, room, payoff dates) is calculated from it on
 request. The schema is a documented contract: the migrations in
 [`crates/storage/migrations/`](../crates/storage/migrations/) create it,
 with a comment on every table and column. Its format version is SQLite's
-`user_version` (currently 19).
+`user_version` (currently 20).
 
 | Table | One row per |
 |---|---|
@@ -37,14 +37,16 @@ with a comment on every table and column. Its format version is SQLite's
 | `balances` | Balance recorded in a check-in, in cents, for the whole account; `movements_recorded = 0` for imported history without money in/out |
 | `movements` | Money moved in a check-in: contribution (`employer = 1` when the employer made it), withdrawal, or direct transfer in/out (with the other account); the day it moved; for a contribution or withdrawal, the account the money came from or went to |
 | `check_in_draft` | The open check-in: the month's balances and money moved entered so far, as JSON (one row at most) |
-| `import_batches` | History import, of check-ins, expenses or pay, so it can be undone |
+| `import_batches` | History import, of check-ins, expenses, pay or a bank file, so it can be undone; `open = 1` for a bank file with rows still to sort |
+| `bank_rows` | Row of a bank file: date, amount, the bank's label, what the user chose for it, and once saved, the expense it became. Kept to recognize the same row in a later file |
+| `bank_columns` | The columns last picked for bank files with a given header |
 | `profile` | Birth year, province, year the first FHSA was opened (one row) |
 | `room_starts` | Contribution room starting point for a pool: room on 1 January of a year |
 | `earned_income` | Earned income by calendar year, for new RRSP room the next January |
 | `loan_details` | A loan's rate, payment, frequency and compounding |
 | `pace_assumptions` | Investing pace assumptions the user edited, including how many years the projection runs (one row; empty means the default) |
 | `categories` | Expense category: its group, name, whether it is fixed or variable, and the import it came from, if any. A new database starts with a default set |
-| `expenses` | Expense: date, amount, category, and optionally a note, the account it was paid from, the import it came from, and the bill it was recorded for; `confirmed = 0` for one a bill filled in, until the user confirms or edits it; `one_off = 1` for a cost outside a normal month, left out of averages and comparisons |
+| `expenses` | Expense: date, amount, category, and optionally a note, the account it was paid from, the import it came from, and the bill it was recorded for; `confirmed = 0` for one a bill filled in, until the user confirms or edits it; `one_off = 1` for a cost outside a normal month, left out of averages and comparisons; `label` is the bank's description, for one from a bank file |
 | `bills` | Recurring bill: category, note, account, the amount last confirmed, how many months apart, and the next date to record |
 | `pay` | Pay received, or other income: date, source, gross, taxable benefits, deductions, taxes, take-home, and the import it came from, if any |
 
