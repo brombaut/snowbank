@@ -1,10 +1,11 @@
 <!-- Recurring bills: add, edit, delete, and ones the expenses suggest. -->
 <script lang="ts">
   import { addBill, deleteBill, updateBill, type Bills, type BillEntry, type Category } from '../api';
-  import { data } from '../data.svelte';
+  import { accountOptions, data } from '../data.svelte';
   import { formatDate, t } from '../i18n';
   import { centsToInput, parseCents } from '../money';
   import Amount from './Amount.svelte';
+  import AccountSelect from './AccountSelect.svelte';
   import CategoryOptions from './CategoryOptions.svelte';
   import DateInput from './DateInput.svelte';
 
@@ -55,10 +56,7 @@
       {#each every as n (n)}<option value={n}>{t(`bills.every_${n}`)}</option>{/each}
     </select>
     <label class="next"><span class="cfp-label">{t('bills.next')}</span><span class="date"><DateInput bind:value={f.next} label={t('bills.next')} /></span></label>
-    <select class="cfp-input" aria-label={t('expenses.account')} bind:value={f.account}>
-      <option value={null}>{t('expenses.no_account')}</option>
-      {#each data.nw?.accounts ?? [] as l (l.account.id)}<option value={l.account.id}>{l.account.name}</option>{/each}
-    </select>
+    <AccountSelect label={t('expenses.account')} bind:value={f.account} options={[{ value: null, label: t('expenses.no_account') }, ...accountOptions()]} />
     <button class="cfp-btn primary" type="submit">{t(f.id === null ? 'bills.add' : 'accounts.save')}</button>
     {#if f.id !== null}<button class="cfp-btn quiet" type="button" onclick={() => ([editing, deleting] = [null, f.id])}>{t('check_in.delete')}</button>{/if}
     <button class="cfp-btn quiet" type="button" onclick={() => (editing = null)}>{t('accounts.cancel')}</button>

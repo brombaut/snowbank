@@ -3,9 +3,10 @@
      and the categories used most lately are buttons under the fields. -->
 <script lang="ts">
   import type { Category, Expense, ExpenseEntry } from '../api';
-  import { data } from '../data.svelte';
+  import { accountOptions, data } from '../data.svelte';
   import { t } from '../i18n';
   import { centsToInput, parseCents } from '../money';
+  import AccountSelect from './AccountSelect.svelte';
   import CategoryOptions from './CategoryOptions.svelte';
   import DateInput from './DateInput.svelte';
 
@@ -104,10 +105,7 @@
     <option value="" disabled>{t('expenses.category')}</option>
     <CategoryOptions {categories} />
   </select>
-  <select class="cfp-input" aria-label={t('expenses.account')} bind:value={account}>
-    <option value={null}>{t('expenses.no_account')}</option>
-    {#each data.nw?.accounts ?? [] as l (l.account.id)}<option value={l.account.id}>{l.account.name}</option>{/each}
-  </select>
+  <AccountSelect label={t('expenses.account')} bind:value={account} options={[{ value: null, label: t('expenses.no_account') }, ...accountOptions()]} />
   <label class="once"><input type="checkbox" bind:checked={oneOff} />{t('expenses.one_off')}</label>
   <button class="cfp-btn primary" type="submit" bind:this={submitButton}>{t(start ? 'accounts.save' : 'expenses.add')}</button>
   {#if remove}<button class="cfp-btn quiet" type="button" onclick={remove}>{t('check_in.delete')}</button>{/if}

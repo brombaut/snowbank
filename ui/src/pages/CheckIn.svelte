@@ -1,8 +1,10 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import { deleteCheckIn, deleteDraft, finishDraft, getDraft, putDraft, type AccountKind, type CheckInResult, type Draft, type DraftMove } from '../api';
   import { data, liability, run, tracksMovements } from '../data.svelte';
   import { daysBetween, formatAmount, formatDate, formatDayMonth, formatDayMonthLong, t } from '../i18n';
   import { centsToInput, parseCents } from '../money';
+  import AccountSelect from '../lib/AccountSelect.svelte';
   import Amount from '../lib/Amount.svelte';
   import Swatch from '../lib/Swatch.svelte';
   import CellInput from '../lib/CellInput.svelte';
@@ -172,10 +174,26 @@
     ),
   );
 
-  function addMove() {
-    const first = tracked[0];
-    if (first) moves.push({ date: today < date ? today : date, account: first.id, kind: 'contribution', other: '', amount: '' });
+  /** Adds a money moved entry and goes to its amount. */
+  async function addMove(account: number, kind: MoveRow['kind']) {
+    const row = moves.push({ date: today < date ? today : date, account, kind, other: '', amount: '' }) - 1;
+    await tick();
+    document.querySelector<HTMLInputElement>(`input[data-col="move"][data-row="${row}"]`)?.focus();
   }
+
+  /** Drops a kind or other end that the entry's new account can't have. */
+  function accountChanged(m: MoveRow) {
+    const kind = accountOf(m.account)!.kind;
+    if (m.kind === 'employer' && kind !== 'rrsp') m.kind = 'contribution';
+    if (String(m.account) === m.other || (m.other === 'inst' && !registered.includes(kind))) m.other = '';
+  }
+
+  /** Where money in or out of an account can come from or go to. */
+  const othersFor = (id: number) => [
+    { value: '', label: t('move.outside') },
+    ...(registered.includes(accountOf(id)!.kind) ? [{ value: 'inst', label: t('move.institution') }] : []),
+    ...nw.accounts.filter((l) => l.account.id !== id).map(({ account: o }) => ({ value: String(o.id), label: o.name, colour: o.colour })),
+  ];
 
   function finish() {
     run(async () => {
@@ -194,6 +212,10 @@
     });
   }
 </script>
+
+{#snippet quickAdd(id: number, name: string, kind: MoveRow['kind'])}
+  <button class="cfp-btn quiet quick" type="button" aria-label={`${name}: ${t('check_in.add_move')} ${t(`move.${kind}`)}`} onclick={() => addMove(id, kind)}>+ {t(`check_in.quick_${kind}`)}</button>
+{/snippet}
 
 <header class="cfp-pagehead">
   <div>
@@ -233,6 +255,7 @@
         {@const a = line.account}
         {@const c = changeFor(a.id)}
         {@const mv = moved[a.id]}
+        {@const quick = step === 1 && tracksMovements(a.kind) && inCheckIn(a.id)}
         {#if rows[a.id]}
           <tr class:flag={preview?.flags.some((f) => f.account_id === a.id)}>
             <td class:quiet={!inCheckIn(a.id)}><Swatch colour={a.colour} />{a.name}</td>
@@ -250,8 +273,22 @@
                 <Amount cents={b == null ? null : liability(a.kind) ? -b : b} />
               {/if}
             </td>
-            <td class="r"><Amount cents={mv?.in || null} /></td>
-            <td class="r"><Amount cents={mv?.out || null} /></td>
+            {#if tracksMovements(a.kind)}
+              <td class="r">
+                {#if mv?.in || !quick}<Amount cents={mv?.in || null} />{/if}
+                {#if quick}
+                  {@render quickAdd(a.id, a.name, 'contribution')}
+                  {#if a.kind === 'rrsp'}{@render quickAdd(a.id, a.name, 'employer')}{/if}
+                {/if}
+              </td>
+              <td class="r">
+                {#if mv?.out || !quick}<Amount cents={mv?.out || null} />{/if}
+                {#if quick}{@render quickAdd(a.id, a.name, 'withdrawal')}{/if}
+              </td>
+            {:else}
+              <td class="na"><span class="sr">{t('check_in.not_applicable')}</span></td>
+              <td class="na"><span class="sr">{t('check_in.not_applicable')}</span></td>
+            {/if}
             <td class="r"><Amount cents={inCheckIn(a.id) && c?.start != null ? c.change : null} change /></td>
           </tr>
         {/if}
@@ -264,7 +301,7 @@
   <section class="cfp-panel sheet">
     <header>
       <h2 class="cfp-heading">{t('check_in.moves')}</h2>
-      {#if step === 1}<button class="cfp-btn quiet" type="button" onclick={addMove}>{t('check_in.add_move')}</button>{/if}
+      {#if step === 1}<button class="cfp-btn quiet" type="button" onclick={() => addMove(tracked[0].id, 'contribution')}>{t('check_in.add_move')}</button>{/if}
     </header>
     {#if moves.length}
       <table class="cfp-sheet moves">
@@ -273,7 +310,7 @@
             <th class="mdate">{t('col.date')}</th>
             <th>{t('col.account')}</th>
             <th>{t('col.kind')}</th>
-            <th>{t('col.from_to')}</th>
+            <th>{t('col.from')} / {t('col.to')}</th>
             <th class="r num">{t('col.amount')}</th>
             {#if step === 1}<th class="rm"></th>{/if}
           </tr>
@@ -285,9 +322,7 @@
               <tr>
                 <td class="cell-edit"><input class="cell mono" aria-label={t('col.date')} inputmode="numeric" placeholder="YYYY-MM-DD" maxlength="10" class:bad={!isDate(m.date)} bind:value={m.date} /></td>
                 <td class="cell-edit">
-                  <select class="cell" aria-label={t('col.account')} bind:value={m.account} onchange={() => { if (m.kind === 'employer' && accountOf(m.account)?.kind !== 'rrsp') m.kind = 'contribution'; if (String(m.account) === m.other || (m.other === 'inst' && !registered.includes(accountOf(m.account)!.kind))) m.other = ''; }}>
-                    {#each tracked as o (o.id)}<option value={o.id}>{o.name}</option>{/each}
-                  </select>
+                  <AccountSelect cell label={t('col.account')} bind:value={m.account} options={tracked.map((o) => ({ value: o.id, label: o.name, colour: o.colour }))} onchange={() => accountChanged(m)} />
                 </td>
                 <td class="cell-edit">
                   <select class="cell" aria-label={t('col.kind')} bind:value={m.kind} onchange={() => { if (m.kind === 'employer') m.other = ''; }}>
@@ -297,11 +332,7 @@
                   </select>
                 </td>
                 <td class="cell-edit">
-                  <select class="cell" aria-label={t('col.from_to')} bind:value={m.other} disabled={m.kind === 'employer'}>
-                    <option value="">{t('move.outside')}</option>
-                    {#if a && registered.includes(a.kind)}<option value="inst">{t('move.institution')}</option>{/if}
-                    {#each nw.accounts.filter((l) => l.account.id !== m.account) as l (l.account.id)}<option value={String(l.account.id)}>{l.account.name}</option>{/each}
-                  </select>
+                  <AccountSelect cell label={t(m.kind === 'withdrawal' ? 'col.to' : 'col.from')} bind:value={m.other} options={othersFor(m.account)} disabled={m.kind === 'employer'} />
                 </td>
                 <td class="r cell-edit"><CellInput bind:value={m.amount} placeholder="0.00" col="move" row={i} label={`${a?.name ?? ''}: ${t('col.amount')}`} /></td>
                 <td class="r rm"><button class="cfp-btn quiet small-x" type="button" title={t('check_in.remove_move')} aria-label={t('check_in.remove_move')} onclick={() => moves.splice(i, 1)}>×</button></td>
@@ -430,6 +461,7 @@
   .moves .mono { font: 13px var(--font-mono); }
   .moves .bad { color: var(--debit); }
   .small-x { height: 22px; padding: 0 var(--space-1); }
+  .quick.quiet { height: 22px; padding: 0; color: var(--ice); font-size: 12px; white-space: nowrap; }
   .confirm { align-self: center; }
   .pastdate { width: 160px; }
   .cfp-sheet thead tr.hdr th.new { background: var(--ice-tint); color: var(--ice); }
@@ -437,6 +469,9 @@
   .last :global(.cfp-num:not(.is-neg)) { color: var(--ink-3); }
   /* Typing on the sheet: the active cell gets the ice outline, its row the tint. */
   .checkin tbody tr:focus-within td, .moves tbody tr:focus-within td { background: var(--ice-tint); }
+  /* Money in and out of an account that doesn't track them. */
+  .checkin tbody tr td.na { background: var(--band); }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .checkin td.cell-edit:focus-within, .moves td.cell-edit:focus-within { outline: 2px solid var(--ice); outline-offset: -2px; background: var(--sheet); }
   .checkin td.cell-edit, .moves td.cell-edit { padding-top: 0; padding-bottom: 0; }
   .below { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: var(--space-6); align-items: start; }

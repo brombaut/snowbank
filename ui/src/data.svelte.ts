@@ -34,6 +34,9 @@ export async function run(action: () => Promise<unknown>) {
   }
 }
 
+/** Every account, as choices for AccountSelect. */
+export const accountOptions = () => (data.nw?.accounts ?? []).map(({ account: a }) => ({ value: a.id as number | null, label: a.name, colour: a.colour }));
+
 export const liability = (k: AccountKind) => k === 'credit_card' || k === 'loan';
 // Matches AccountKind::tracks_movements in crates/engine.
 export const tracksMovements = (k: AccountKind) => ['tfsa', 'rrsp', 'fhsa', 'non_registered', 'property'].includes(k);
