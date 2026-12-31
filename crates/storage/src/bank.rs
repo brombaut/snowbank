@@ -4,7 +4,7 @@ use crate::{Result, Store, insert_batch};
 use engine::Cents;
 use engine::bank::BankRow;
 use engine::expenses::Expense;
-use rusqlite::{OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use std::collections::HashSet;
 
 /// A bank file with rows still to sort.
@@ -32,7 +32,8 @@ impl Store {
         self.conn.query_row("SELECT columns FROM bank_columns WHERE header = ?1", [header], |r| r.get(0)).optional()
     }
 
-    /// Saves a bank file's rows to sort, and its columns for next time. Returns its import's id.
+    /// Saves a bank file's rows to sort, and its columns for next time. Rows an
+    /// earlier file has too start skipped. Returns its import's id.
     pub fn add_bank_file(&mut self, name: &str, header: &str, columns: &str, rows: &[BankRow]) -> Result<i64> {
         self.daily_backup()?;
         let tx = self.conn.transaction()?;
@@ -43,6 +44,9 @@ impl Store {
                 "INSERT INTO bank_rows (import_batch_id, date, cents, label, account_id) VALUES (?1, ?2, ?3, ?4, ?5)",
                 params![batch, r.date, r.cents.0, r.label, r.account_id],
             )?;
+        }
+        for id in rows_seen(&tx, batch)? {
+            tx.execute("UPDATE bank_rows SET skipped = 1 WHERE id = ?1", [id])?;
         }
         tx.execute("INSERT INTO bank_columns (header, columns) VALUES (?1, ?2) ON CONFLICT (header) DO UPDATE SET columns = ?2", [header, columns])?;
         tx.commit()?;
@@ -82,16 +86,8 @@ impl Store {
     }
 
     /// The rows of an open file that an earlier file has too, saved, skipped or still to sort.
-    /// One label can hold more of the bank's columns than the other.
     pub fn bank_rows_seen(&self, file: i64) -> Result<HashSet<i64>> {
-        self.conn
-            .prepare(
-                "SELECT r.id FROM bank_rows r WHERE r.import_batch_id = ?1 AND EXISTS (
-                     SELECT 1 FROM bank_rows o WHERE o.date = r.date AND o.cents = r.cents AND o.import_batch_id < ?1
-                     AND (instr(o.label, r.label) OR instr(r.label, o.label)))",
-            )?
-            .query_map([file], |r| r.get(0))?
-            .collect()
+        rows_seen(&self.conn, file)
     }
 
     /// Expenses that rows of bank files became or changed, for one file or all.
@@ -171,6 +167,21 @@ impl Store {
     }
 }
 
+/// One label can hold more of the bank's columns than the other. Of identical
+/// rows, only as many are seen as one earlier file has: the rest are new.
+fn rows_seen(conn: &Connection, file: i64) -> Result<HashSet<i64>> {
+    conn.prepare(
+        "SELECT r.id FROM bank_rows r WHERE r.import_batch_id = ?1 AND EXISTS (
+             SELECT 1 FROM bank_rows o WHERE o.date = r.date AND o.cents = r.cents AND o.import_batch_id < ?1
+             AND (instr(o.label, r.label) OR instr(r.label, o.label))
+             GROUP BY o.import_batch_id HAVING count(*) >= (
+                 SELECT count(*) FROM bank_rows s WHERE s.import_batch_id = ?1 AND s.id <= r.id
+                 AND s.date = r.date AND s.cents = r.cents AND s.label = r.label))",
+    )?
+    .query_map([file], |r| r.get(0))?
+    .collect()
+}
+
 /// Puts back the bills and their expenses that a bank file's rows changed, and
 /// deletes its rows. The expenses it added are deleted with the import.
 pub(crate) fn undo_bank_file(tx: &rusqlite::Transaction, file: i64) -> Result<()> {
@@ -193,6 +204,14 @@ pub(crate) fn undo_bank_file(tx: &rusqlite::Transaction, file: i64) -> Result<()
          WHERE id IN (SELECT expense_id FROM bank_rows WHERE import_batch_id = ?1 AND before ->> 'date' IS NOT NULL)",
         [file],
     )?;
+    // Rows of open files skipped for being in this one are to sort again.
+    let later: Vec<i64> = tx.prepare("SELECT id FROM import_batches WHERE open AND id > ?1")?.query_map([file], |r| r.get(0))?.collect::<Result<_>>()?;
+    let seen = later.iter().map(|f| rows_seen(tx, *f)).collect::<Result<Vec<_>>>()?;
     tx.execute("DELETE FROM bank_rows WHERE import_batch_id = ?1", [file])?;
+    for (f, before) in later.iter().zip(seen) {
+        for id in before.difference(&rows_seen(tx, *f)?) {
+            tx.execute("UPDATE bank_rows SET skipped = 0 WHERE id = ?1", [id])?;
+        }
+    }
     Ok(())
 }

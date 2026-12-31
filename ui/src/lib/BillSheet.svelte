@@ -85,26 +85,6 @@
   </thead>
 {/snippet}
 
-{#if bills.suggested.length}
-  <section class="cfp-panel sheet">
-    <header>
-      <h2 class="cfp-heading">{t('bills.suggested')}</h2>
-      {#if bills.suggested.length > 1}<button class="cfp-btn primary" type="button" onclick={addAll}>{t('bills.add_all')}</button>{/if}
-    </header>
-    <table class="cfp-sheet">
-      {@render head()}
-      <tbody>
-        {#each bills.suggested as b (`${b.category_id} ${b.note}`)}
-          <tr>
-            <td>{@render name(b)} <button class="cfp-btn small" type="button" onclick={() => act(() => addBill(b))}>{t('bills.add')}</button></td>
-            {@render rest(b)}
-          </tr>
-        {/each}
-      </tbody>
-    </table>
-  </section>
-{/if}
-
 <section class="cfp-panel sheet">
   <header><h2 class="cfp-heading">{t('bills.title')}</h2><span class="cfp-num">{bills.bills.length}</span></header>
   <table class="cfp-sheet">
@@ -142,6 +122,26 @@
     </tbody>
   </table>
 </section>
+
+{#if bills.suggested.length}
+  <section class="cfp-panel sheet">
+    <header>
+      <h2 class="cfp-heading">{t('bills.suggested')}</h2>
+      {#if bills.suggested.length > 1}<button class="cfp-btn primary" type="button" onclick={addAll}>{t('bills.add_all')}</button>{/if}
+    </header>
+    <table class="cfp-sheet">
+      {@render head()}
+      <tbody>
+        {#each bills.suggested as b (`${b.category_id} ${b.note}`)}
+          <tr>
+            <td>{@render name(b)} <button class="cfp-btn small" type="button" onclick={() => act(() => addBill(b))}>{t('bills.add')}</button></td>
+            {@render rest(b)}
+          </tr>
+        {/each}
+      </tbody>
+    </table>
+  </section>
+{/if}
 
 <style>
   .sheet { overflow: hidden; }

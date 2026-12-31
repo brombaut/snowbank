@@ -196,17 +196,20 @@ async fn sorts_saves_and_undoes() {
     let (_, edited) = call(&app, "PUT", &format!("/api/expenses/{}", shop["id"]), json!({"date": "2026-12-02", "cents": 53_10, "category_id": phone, "note": "Acme"})).await;
     assert_eq!(edited["label"], "ACME MOBILE");
 
-    // An overlapping file: every row of the first is recognized, skipped ones too.
+    // An overlapping file: every row of the first is recognized and skipped, only the new one is to sort.
     let (_, second) = post("/api/bank-files", json!({"name": "again.csv", "text": format!("{text}2026-12-29,NEW,7.00\n")})).await;
     let rows = get("/api/bank-files").await[0]["rows"].as_array().unwrap().clone();
     assert_eq!(rows.iter().filter(|r| r["repeats"]["kind"] == "file").count(), 8);
     assert_eq!(rows[8]["repeats"], Value::Null);
+    assert_eq!(rows.iter().map(|r| r["skipped"] == true).collect::<Vec<_>>(), [true, true, true, true, true, true, true, true, false]);
     // Also when the label has another column in it.
     let more = "Date,Description,City,Amount\n2026-12-11,SHOP 2,Montreal,31.00\n2026-12-11,OTHER,Montreal,31.00\n";
     let columns = json!({"date": 0, "labels": [1, 2], "amount": 3});
     let (_, third) = post("/api/bank-files", json!({"name": "city.csv", "text": more, "columns": columns})).await;
     let kinds: Vec<Value> = get("/api/bank-files").await[0]["rows"].as_array().unwrap().iter().map(|r| r["repeats"]["kind"].clone()).collect();
     assert_eq!(kinds, [json!("file"), json!("expense")]);
+    // A look-alike expense is only marked.
+    assert_eq!(get("/api/bank-files").await[0]["rows"][1]["skipped"], false);
     call(&app, "DELETE", &format!("/api/imports/{}", third["id"]), Value::Null).await;
     // Its phone row can't be saved onto the expense the first file already paid.
     sort(vec![choice(&rows[0], json!({"bill_id": phone_bill}))]).await;
@@ -220,4 +223,21 @@ async fn sorts_saves_and_undoes() {
     let after = (get("/api/expenses").await, get("/api/bills?as_of=2026-12-28").await);
     assert_eq!(after.0, before.0);
     assert_eq!((amount(&after.1, &phone_bill), amount(&after.1, &internet_bill)), (json!(50_00), json!(60_00)));
+}
+
+#[tokio::test]
+async fn skips_rows_of_an_earlier_file() {
+    let app = app("bank-repeats");
+    let add = async |rows: &str| call(&app, "POST", "/api/bank-files", json!({"name": "f.csv", "text": format!("Date,Description,Amount\n{rows}")})).await.1["id"].clone();
+    let skipped = async || -> Vec<bool> { call(&app, "GET", "/api/bank-files", Value::Null).await.1[0]["rows"].as_array().unwrap().iter().map(|r| r["skipped"] == true).collect() };
+
+    // Identical rows of one file are all kept.
+    let first = add("2026-12-03,CAFE,4.00\n2026-12-04,CAFE,4.00\n2026-12-04,CAFE,4.00\n").await;
+    assert_eq!(skipped().await, [false, false, false]);
+    // A second coffee on the 3rd, bought after the first file, is new.
+    add("2026-12-03,CAFE,4.00\n2026-12-03,CAFE,4.00\n2026-12-04,CAFE,4.00\n2026-12-04,CAFE,4.00\n").await;
+    assert_eq!(skipped().await, [true, false, true, true]);
+    // Without the first file, they are all to sort.
+    assert_eq!(call(&app, "DELETE", &format!("/api/imports/{first}"), Value::Null).await.0, StatusCode::NO_CONTENT);
+    assert_eq!(skipped().await, [false, false, false, false]);
 }

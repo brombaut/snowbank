@@ -115,6 +115,8 @@
   {/each}
 </div>
 
+<ContributionSheet />
+
 {#if history.length}
   <section class="cfp-panel sheet">
     <header><h2 class="cfp-heading">{t('room.by_year')}</h2><span class="cfp-caption"><span class="is-pencil">{t('room.italic')}</span> {t('room.by_year_caption')}</span></header>
@@ -158,8 +160,6 @@
     </table>
   </section>
 {/if}
-
-<ContributionSheet />
 
 <p class="cfp-caption">
   {#if room.tfsa?.next.find((l) => l.item === 'limit')?.projected}{t('room.limit_footnote', { year: (room.tfsa?.year ?? year) + 1 })}{/if}

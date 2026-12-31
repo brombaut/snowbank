@@ -65,6 +65,8 @@ move items between the other lists as plans change.
 | 31 Dec 2026 | Bank files, brought forward from after Beta: a CSV from a bank or card, with only a date, an amount and a label, is read with the columns you pick, then sorted row by row or several at once into categories or bills, with rows to skip and possible repeats marked. It can be done over several sittings, and undone |
 | 31 Dec 2026 | Cash flow: each bar of the income chart has a line at that month's income, so it shows whether the parts add up to it or pass it. The tables start from income, show what was available to invest, and end at what was added to or taken from cash |
 | 31 Dec 2026 | Bank files: saving says how many expenses were saved and how many transactions are left, with a link to the saved ones |
+| 31 Dec 2026 | Bank files: transactions an earlier file already had start skipped, so a whole month can be added again; one that only looks like a recorded expense is still marked, not skipped |
+| 31 Dec 2026 | Bills list above the suggested ones; Contribution room shows contributions by month above room by year |
 
 **Now**: Alpha in real use. Real net worth data goes in, and feedback is
 fixed as it comes.

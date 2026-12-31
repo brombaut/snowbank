@@ -42,6 +42,8 @@
   type View = keyof typeof views;
   const count = $derived(Object.fromEntries(Object.entries(views).map(([k, f]) => [k, rows.filter(f).length])) as Record<View, number>);
 
+  const already = $derived(rows.filter((r) => r.skipped && r.repeats?.kind === 'file').length);
+
   let view = $state<View>('all');
   // Fixed when a view is chosen, so that a row doesn't vanish once it is sorted.
   // svelte-ignore state_referenced_locally
@@ -142,7 +144,7 @@
       <button class="cfp-btn quiet" type="button" onclick={() => (discarding = true)}>{t('bank.discard')}</button>
     </span>
   </header>
-  <p class="cfp-pad cfp-caption hint">{t('bank.instructions')}</p>
+  <p class="cfp-pad cfp-caption hint">{t('bank.instructions')}{#if already}{' '}{t(already === 1 ? 'bank.already_one' : 'bank.already', { n: already })}{/if}</p>
   {#if discarding}
     <div class="bar err">
       <span>{t(file.saved ? 'bank.discard_saved' : 'bank.discard_confirm', { name: file.name, n: file.saved })}</span>
@@ -174,7 +176,7 @@
           <tr class:flag={r.repeats && open(r)} class:skipped={r.skipped}>
             <td><input type="checkbox" aria-label="{t('bank.select')}, {r.label}" value={r.id} bind:group={selected} /></td>
             <td class="nowrap">{formatDate(r.date)}</td>
-            <td class="label">{r.label}{#if r.repeats && !r.skipped}<span class="cfp-caption">{repeats(r)}</span>{/if}</td>
+            <td class="label">{r.label}{#if r.repeats && (!r.skipped || r.repeats.kind === 'file')}<span class="cfp-caption">{repeats(r)}</span>{/if}</td>
             <td class="r"><Amount cents={r.cents} /></td>
             <td>
               <CategoryPick value={chosen(r)} {bills} {billName} {categories} label={r.label} disabled={r.skipped} pick={(v) => assign([r], v)} />

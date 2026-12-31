@@ -200,9 +200,11 @@ they become expenses.
 - **Bills:** a row assigned to a bill becomes that bill's expense for the
   month, at the row's date and amount. If the bill already filled one in,
   that one is confirmed. A bill takes one row a month.
-- **Possible repeats** are marked, not left out: a row an earlier bank file
-  had too, a bill's expense of the same amount that month, or any expense
-  of the same amount within three days.
+- **Repeats:** a row an earlier bank file had too (same date, amount and
+  label) starts skipped, so files can overlap; it can be put back. If the
+  earlier file is undone, its rows in files still open are to sort again.
+- **Possible repeats** are marked, not skipped: a bill's expense of the same
+  amount that month, or any expense of the same amount within three days.
 - **Saving** turns the sorted rows into expenses, which keep the label. Rows
   not sorted yet stay for later. The file is finished when none are left.
 - **Undoing** it deletes the expenses it added, and puts back the bills'
