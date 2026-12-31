@@ -98,8 +98,8 @@ Snowbank is developed on Linux. You need:
 - Git
 
 ```bash
-git clone https://github.com/brombaut/canadian-finance-planner.git
-cd canadian-finance-planner
+git clone https://github.com/brombaut/snowbank.git
+cd snowbank
 scripts/run.sh
 ```
 
@@ -176,7 +176,7 @@ because your data would have to leave your computer.
 
 ## Questions, bugs and ideas
 
-[Open an issue](https://github.com/brombaut/canadian-finance-planner/issues).
+[Open an issue](https://github.com/brombaut/snowbank/issues).
 Please leave out your real balances and account details, including in
 screenshots.
 
