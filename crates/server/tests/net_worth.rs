@@ -399,6 +399,55 @@ async fn contributions_vs_growth() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// A move between investment accounts over a year end: 6,000.00 leaves the TFSA
+/// on 30 December and reaches the RRSP on 2 January, between two check-ins.
+#[tokio::test]
+async fn a_move_over_the_year_end() {
+    // December and January as (put in, growth), and whether the records keep the
+    // withdrawal's day, for a withdrawal of `out` and a contribution on `arrived`.
+    async fn months(out: i64, arrived: &str) -> (Vec<(i64, i64)>, Value) {
+        let dir = temp_dir();
+        let app = server::app(open(&dir).unwrap());
+        let tfsa = add_account(&app, json!({"name": "TFSA", "kind": "tfsa"})).await;
+        let rrsp = add_account(&app, json!({"name": "RRSP", "kind": "rrsp"})).await;
+        for (date, t, f, movements) in [
+            ("2025-11-30", 30_000_00, 1_000_00, json!([])),
+            ("2025-12-20", 30_500_00, 1_010_00, json!([])),
+            ("2026-01-31", 30_500_00 - out + 300_00, 7_020_00, json!([
+                {"account_id": tfsa, "kind": "withdrawal", "cents": out, "date": "2025-12-30"},
+                {"account_id": rrsp, "kind": "contribution", "cents": 6_000_00, "date": arrived},
+            ])),
+        ] {
+            let (s, r) = call(&app, "POST", "/api/check-ins", Some(json!({
+                "date": date, "balances": [{"account_id": tfsa, "cents": t}, {"account_id": rrsp, "cents": f}], "movements": movements,
+            }))).await;
+            assert_eq!(s, StatusCode::CREATED, "{r}");
+        }
+        let (s, h) = call(&app, "GET", "/api/history?from=2025-11-30&to=2026-01-31", None).await;
+        assert_eq!(s, StatusCode::OK, "{h}");
+        let of = |to: &str| {
+            let p = h.as_array().unwrap().iter().find(|p| p["to"] == to).unwrap();
+            (p["put_in"].as_i64().unwrap(), p["growth"].as_i64().unwrap())
+        };
+        let shown = vec![of("2025-12-31"), of("2026-01-31")];
+        let (_, export) = call(&app, "GET", "/api/export", None).await;
+        let kept = export.to_string().contains("2025-12-30");
+        drop(app);
+        std::fs::remove_dir_all(&dir).unwrap();
+        (shown, json!(kept))
+    }
+
+    // One move: nothing new was invested in either month. Growth: 510.00 in
+    // December (500.00 + 10.00), 310.00 in January (300.00 + 10.00).
+    let (shown, kept) = months(6_000_00, "2026-01-02").await;
+    assert_eq!(shown, [(0, 510_00), (0, 310_00)]);
+    assert_eq!(kept, true, "the withdrawal keeps its real day in the records");
+
+    // Another amount, or over a week later: a withdrawal, and a contribution.
+    assert_eq!(months(5_900_00, "2026-01-02").await.0, [(-5_900_00, 6_410_00), (6_000_00, -5_590_00)]);
+    assert_eq!(months(6_000_00, "2026-01-07").await.0, [(-6_000_00, 6_510_00), (6_000_00, -5_690_00)]);
+}
+
 #[tokio::test]
 async fn savings_pace() {
     let dir = temp_dir();

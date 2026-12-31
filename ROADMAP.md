@@ -70,6 +70,7 @@ move items between the other lists as plans change.
 | 31 Dec 2026 | Milestones and Investing pace rearranged into looking back and looking ahead. Investments (was Milestones): contributions, average and market growth at the top, the milestones, then every year. Projection (was Investing pace): the months the next three milestones are reached, in today's dollars, over the chart, with the assumptions beside it |
 | 31 Dec 2026 | Walkthrough finished. Getting ready to open the repository: other websites in the same browser can't reach the app, MIT license |
 | 31 Dec 2026 | README for people finding the repository: what Snowbank does, screenshots, install, the demo and the roadmap. The demo now has expenses and pay |
+| 31 Dec 2026 | A move between two investment accounts that takes a few days counts on one day, so one over a year end no longer lowers what was invested in one year and raises the next; contribution room keeps the real days |
 
 **Now**: Alpha in real use. Real net worth data goes in, and feedback is
 fixed as it comes.
@@ -328,7 +329,10 @@ trust the contribution room figures.
   finished check-ins count in the figures. Monthly figures use the
   check-in closest to each month's last day, so one dated the 3rd
   counts for the month before. Money moved counts in the month of
-  the day it moved, whichever check-in holds it. An account first
+  the day it moved, whichever check-in holds it. A withdrawal and a
+  contribution of the same amount to another investment account within a
+  week, in one check-in, are one move, counted on the day it arrived;
+  contribution room keeps both days. An account first
   recorded after the first check-in counts its opening balance as saved. For property, a value change
   counts as growth unless entered as money put in (a renovation).
 - **History import**: two documented layouts, no column mapping. *Wide*:

@@ -719,6 +719,39 @@ pub struct HistoryPoint {
     pub accounts: Vec<AccountValue>,
 }
 
+/// How long money can take from one investment account to another.
+const MOVE_DAYS: i64 = 7;
+
+/// The check-ins with each move between two of the user's investment accounts
+/// counted on one day. A withdrawal followed within `MOVE_DAYS` by a
+/// contribution of the same amount to another investment account, in the same
+/// check-in, takes the contribution's day: otherwise money that leaves at
+/// the end of December and arrives in January is taken out of one year and put into the
+/// next. In the same check-in, no balance was recorded while it was on its way.
+/// For what was invested and earned only: contribution room keeps the real days.
+fn moves_on_one_day(accounts: &[Account], check_ins: &[CheckIn]) -> Vec<CheckIn> {
+    let investment = |id: i64| accounts.iter().any(|a| a.id == id && a.kind.tracks_movements() && a.kind != AccountKind::Property);
+    let mut out = check_ins.to_vec();
+    for c in &mut out {
+        let mut arrivals: Vec<(i64, Cents, NaiveDate)> = c
+            .movements
+            .iter()
+            .filter(|m| m.kind == MovementKind::Contribution && !m.employer && investment(m.account_id))
+            .map(|m| (m.account_id, m.cents, m.on(c.date)))
+            .collect();
+        arrivals.sort_by_key(|a| a.2);
+        for m in c.movements.iter_mut().filter(|m| m.kind == MovementKind::Withdrawal && investment(m.account_id)) {
+            let left = m.on(c.date);
+            let same = |a: &(i64, Cents, NaiveDate)| a.0 != m.account_id && a.1 == m.cents && (0..=MOVE_DAYS).contains(&(a.2 - left).num_days());
+            // Each contribution is the other half of one withdrawal at most.
+            if let Some(i) = arrivals.iter().position(same) {
+                m.date = Some(arrivals.remove(i).2);
+            }
+        }
+    }
+    out
+}
+
 /// History over consecutive periods: `ends[0]` is the start of the first
 /// period, and each later date ends one.
 ///
@@ -730,8 +763,10 @@ pub struct HistoryPoint {
 /// Money moved counts in the period of the day it moved, not of its
 /// check-in: a contribution on 28 February is February's even when the
 /// check-in read for February was on the 26th and the contribution was
-/// recorded with March's. Market growth takes the difference.
+/// recorded with March's. Market growth takes the difference. A move between
+/// two investment accounts counts on the day it arrived, at both ends.
 pub fn history(accounts: &[Account], check_ins: &[CheckIn], ends: &[NaiveDate]) -> Vec<HistoryPoint> {
+    let check_ins = &moves_on_one_day(accounts, check_ins)[..];
     let balances = balances_of(check_ins);
     let mut dates: Vec<NaiveDate> = check_ins.iter().map(|c| c.date).collect();
     dates.sort();
