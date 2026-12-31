@@ -220,7 +220,7 @@
 {:else}
 <header class="cfp-pagehead">
   <div>
-    <h1 class="cfp-display">{t('nav.expenses')}</h1>
+    <h1 class="cfp-display">{t('expenses.page_title')}</h1>
   </div>
   {#if list}<div class="tools">
     {#if expenses.length}

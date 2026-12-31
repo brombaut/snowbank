@@ -4713,6 +4713,31 @@
           }
         }
       },
+      "MilestoneAhead": {
+        "type": "object",
+        "description": "A round amount not reached yet, in today's dollars like the projection.",
+        "required": [
+          "amount",
+          "date",
+          "months"
+        ],
+        "properties": {
+          "amount": {
+            "$ref": "#/components/schemas/Cents"
+          },
+          "date": {
+            "type": "string",
+            "format": "date",
+            "description": "The first month at or above the amount."
+          },
+          "months": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Whole months from now.",
+            "minimum": 0
+          }
+        }
+      },
       "Milestones": {
         "type": "object",
         "required": [
@@ -5074,6 +5099,7 @@
           "guidelines",
           "projection",
           "past",
+          "ahead",
           "returns"
         ],
         "properties": {
@@ -5084,6 +5110,13 @@
             ],
             "format": "int32",
             "description": "The user's age at the end of the projection, when the birth year is known."
+          },
+          "ahead": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MilestoneAhead"
+            },
+            "description": "The next round amounts above the most ever invested, nearest first. Fewer\nthan three when the rest are over 60 years away or never reached."
           },
           "assumptions": {
             "$ref": "#/components/schemas/Assumptions",

@@ -163,12 +163,25 @@ pub struct Pace {
     pub projection: Vec<ProjectionPoint>,
     /// Investments at each year end before today, oldest first, as recorded.
     pub past: Vec<ProjectionPoint>,
+    /// The next round amounts above the most ever invested, nearest first. Fewer
+    /// than three when the rest are over 60 years away or never reached.
+    pub ahead: Vec<MilestoneAhead>,
     /// Returns earned on the investments, from the recorded months.
     pub returns: Returns,
     /// The user's age at the end of the projection, when the birth year is known.
     pub age_at_end: Option<i32>,
     /// When registered room runs out at the monthly amount; null with no room set up.
     pub runway: Option<crate::room::Runway>,
+}
+
+/// A round amount not reached yet, in today's dollars like the projection.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct MilestoneAhead {
+    pub amount: Cents,
+    /// The first month at or above the amount.
+    pub date: NaiveDate,
+    /// Whole months from now.
+    pub months: u32,
 }
 
 /// Overrides for the defaults; anything left out uses the default.
@@ -228,12 +241,13 @@ pub fn pace(history: &[HistoryPoint], last_check_in: Option<NaiveDate>, now: &Ne
     };
     let returns = returns(&past);
     let today = past.last().filter(|p| p.date == now.as_of);
-    let mut projection = project(now, today.map(|p| p.put_in), &a);
+    let peak = past.iter().map(|p| p.investments).max().unwrap_or_default();
+    let (mut projection, ahead) = project(now, today.map(|p| p.put_in), peak, &a);
     projection[0].accounts = today.map(|p| p.accounts.clone()).unwrap_or_default();
     let past: Vec<ProjectionPoint> = past.iter().filter(|p| p.date.month() == 12 && p.date.day() == 31 && p.date < now.as_of).cloned().collect();
     let age_at_end = o.birth_year.zip(projection.last()).map(|(b, p)| p.date.year() - b);
     let average_months = known.len();
-    Pace { months, average, average_months, average_employer, assumptions: a, defaults, guidelines: g, projection, past, returns, age_at_end, runway: None }
+    Pace { months, average, average_months, average_employer, assumptions: a, defaults, guidelines: g, projection, past, ahead, returns, age_at_end, runway: None }
 }
 
 /// The first month with a recorded balance starts the savings data; the month
@@ -247,9 +261,14 @@ fn monthly(yearly: Decimal) -> Decimal {
     yearly.powd(Decimal::ONE / Decimal::from(12))
 }
 
+/// How many milestones ahead to project, and how far to look for them.
+const MILESTONES_AHEAD: usize = 3;
+const MAX_MONTHS: u32 = 60 * 12;
+
 /// Investments grow at the real return after fees and receive the monthly
-/// contributions.
-fn project(now: &NetWorth, put_in_now: Option<Cents>, a: &Assumptions) -> Vec<ProjectionPoint> {
+/// contributions: once a year for the chosen years, and the months the next
+/// milestones above `peak` are reached.
+fn project(now: &NetWorth, put_in_now: Option<Cents>, peak: Cents, a: &Assumptions) -> (Vec<ProjectionPoint>, Vec<MilestoneAhead>) {
     let nominal = Decimal::ONE + (a.return_pct - a.fees_pct) / Decimal::ONE_HUNDRED;
     let monthly_rate = monthly(nominal / (Decimal::ONE + a.inflation_pct / Decimal::ONE_HUNDRED)) - Decimal::ONE;
 
@@ -260,19 +279,29 @@ fn project(now: &NetWorth, put_in_now: Option<Cents>, a: &Assumptions) -> Vec<Pr
         .filter_map(|l| l.counted.as_ref().map(|f| f.cents.0))
         .sum();
     let mut value = Decimal::from(invested);
-    let mut put_in = put_in_now.unwrap_or(Cents(invested));
+    let put_in = put_in_now.unwrap_or(Cents(invested));
     let saving = Decimal::from(a.monthly_savings.0);
 
     let mut out = vec![ProjectionPoint { date: now.as_of, investments: Cents(invested), put_in, accounts: vec![] }];
-    for year in 1..=a.years {
-        for _ in 0..12 {
-            value = value * (Decimal::ONE + monthly_rate) + saving;
+    let step = crate::milestones::step(peak);
+    let mut next = (peak.0.max(0) / step + 1) * step;
+    let mut ahead = vec![];
+    for m in 1..=MAX_MONTHS {
+        if m > a.years * 12 && ahead.len() == MILESTONES_AHEAD {
+            break;
         }
-        put_in = Cents(put_in.0 + a.monthly_savings.0 * 12);
-        let date = now.as_of.with_year(now.as_of.year() + year as i32).unwrap_or(now.as_of);
-        out.push(ProjectionPoint { date, investments: Cents(value.round().to_i64().unwrap_or(i64::MAX)), put_in, accounts: vec![] });
+        value = value * (Decimal::ONE + monthly_rate) + saving;
+        let investments = Cents(value.round().to_i64().unwrap_or(i64::MAX));
+        let date = now.as_of + chrono::Months::new(m);
+        while ahead.len() < MILESTONES_AHEAD && investments.0 >= next {
+            ahead.push(MilestoneAhead { amount: Cents(next), date, months: m });
+            next += step;
+        }
+        if m % 12 == 0 && m <= a.years * 12 {
+            out.push(ProjectionPoint { date, investments, put_in: Cents(put_in.0 + a.monthly_savings.0 * i64::from(m)), accounts: vec![] });
+        }
     }
-    out
+    (out, ahead)
 }
 
 /// Investments at the first check-in (`opening`), then at each end of

@@ -3,7 +3,6 @@
   import { data, run } from './data.svelte';
   import { formatWhen, t, type Key } from './i18n';
   import Logo from './lib/Logo.svelte';
-  import Milestones from './pages/Milestones.svelte';
   import NetWorth from './pages/NetWorth.svelte';
   import CashFlow from './pages/CashFlow.svelte';
   import CheckIn from './pages/CheckIn.svelte';
@@ -11,16 +10,17 @@
   import Expenses from './pages/Expenses.svelte';
   import FirstRun from './pages/FirstRun.svelte';
   import Import from './pages/Import.svelte';
-  import SavingsPace from './pages/SavingsPace.svelte';
+  import Investments from './pages/Investments.svelte';
+  import Projection from './pages/Projection.svelte';
   import Room from './pages/Room.svelte';
 
-  // Hash routes: #/, #/milestones, #/check-in, #/room, #/pace, #/cash-flow, #/expenses, #/accounts, #/import.
+  // Hash routes: #/, #/investments, #/projection, #/check-in, #/room, #/cash-flow, #/expenses, #/accounts, #/import.
   // Cash flow (to look at) and Expenses & pay (to enter) have views after a second slash: #/cash-flow/pay, #/expenses/bills
   const pages = [
     // By topic, a line before each group: what you have, what comes in and goes out, setup.
     { path: '', label: 'nav.net_worth', page: NetWorth },
-    { path: 'milestones', label: 'nav.milestones', page: Milestones },
-    { path: 'pace', label: 'nav.pace', page: SavingsPace },
+    { path: 'investments', label: 'nav.investments', page: Investments },
+    { path: 'projection', label: 'nav.projection', page: Projection },
     { path: 'room', label: 'nav.room', page: Room },
     { path: 'check-in', label: 'nav.check_in', page: CheckIn },
     { path: 'cash-flow', label: 'nav.cash_flow', page: CashFlow, group: true },

@@ -1,4 +1,5 @@
-//! Round amounts invested, looking back: when each was reached and what it took.
+//! Round amounts invested: when each was reached and what it took. The next
+//! ones are projected in `pace`.
 
 use crate::Cents;
 use crate::pace::{AccountPoint, ProjectionPoint};
@@ -52,7 +53,7 @@ pub struct Milestones {
 
 /// The gap between milestones, from the most ever invested: small enough that
 /// there are some to show, large enough that the list stays short.
-fn step(peak: Cents) -> i64 {
+pub(crate) fn step(peak: Cents) -> i64 {
     let dollars = match peak.0 / 100 {
         ..100_000 => 25_000,
         ..2_000_000 => 100_000,

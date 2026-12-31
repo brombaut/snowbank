@@ -1,8 +1,11 @@
+<!-- Where investments go from here: the months the next round amounts are
+     reached, then investments by year with the assumptions beside the chart.
+     In today's dollars. -->
 <script lang="ts">
   import * as Plot from '@observablehq/plot';
   import { getPace, getPaceAssumptions, putPaceAssumptions, type AssetMix, type Pace } from '../api';
   import { data } from '../data.svelte';
-  import { formatAxis, formatHeadline, formatWhole, t } from '../i18n';
+  import { formatAxis, formatMonths, formatMonthYear, formatWhole, t } from '../i18n';
   import { centsToInput, parseCents } from '../money';
   import Amount from '../lib/Amount.svelte';
   import Chart from '../lib/Chart.svelte';
@@ -63,20 +66,6 @@
   });
 
   const reset = () => ([retPct, fees, inflation, monthly, span] = ['', '', '', '', '']);
-  const yearReturn = $derived(pace?.returns.years.find((r) => r.year === year));
-  /** One row per recorded year, newest first: what it added, and where it ended.
-   *  The first year's start isn't known, so it has only its end. */
-  const recorded = $derived.by(() => {
-    const ends = [...(pace?.past ?? []), ...(pace?.projection.slice(0, 1) ?? [])];
-    return ends.map((p, i) => {
-      const [y, before] = [Number(p.date.slice(0, 4)), ends[i - 1]];
-      const put_in = before ? p.put_in - before.put_in : null;
-      const pct = pace?.returns.years.find((r) => r.year === y)?.pct;
-      return { year: y, put_in, growth: before ? p.investments - before.investments - put_in! : null, pct: pct == null ? null : Number(pct), end: p.investments };
-    }).toReversed();
-  });
-  const [thisYear, lastYear] = $derived([recorded.find((r) => r.year === year), recorded.find((r) => r.year === year - 1)]);
-  const employer = $derived((pace?.months ?? []).filter((m) => m.to.startsWith(String(year))).reduce((a, m) => a + (m.employer ?? 0), 0));
   // Columns: past year ends (the last 5 for a projection of 5 years or less,
   // else all), now, then every year up to 10 years, every 5 up to 30, else
   // every 10; always the last.
@@ -144,74 +133,48 @@
 {#if problem}<div class="cfp-note over" role="alert">{problem}</div>{/if}
 
 {#if pace}
-  <div class="cfp-strip">
-    {#snippet tile(label: string, cents: number | null | undefined, caption: string, large = false)}
-      <div>
-        <span class="cfp-label">{label}</span>
-        {#if cents != null}
-          <span class={large ? 'cfp-num-xl' : 'cfp-num-lg'} class:is-neg={cents < 0}>{cents < 0 ? `(${formatHeadline(cents)})` : formatHeadline(cents)}</span>
-          {#if caption}<span class="cfp-caption">{caption}</span>{/if}
-        {:else}
-          <span class="cfp-num-lg dash">—</span>
-        {/if}
-      </div>
-    {/snippet}
-    {@render tile(t('pace.invested_so_far', { year }), thisYear?.put_in, employer ? t('pace.incl_employer', { amount: formatHeadline(employer) }) : '', true)}
-    {@render tile(t('pace.invested_in', { year: year - 1 }), lastYear?.put_in, '')}
-    {@render tile(t('pace.average', { n: pace.average_months }), pace.average, pace.average_employer ? t('pace.incl_employer', { amount: formatHeadline(pace.average_employer) }) : '')}
-    {@render tile(t('pace.growth_so_far', { year }), thisYear?.growth, yearReturn ? t('pace.return_caption', { pct: pct(Number(yearReturn.pct)) }) : '')}
-  </div>
-
-  <section class="cfp-panel sheet">
-    <header>
-      <h2 class="cfp-heading">{t('pace.projection')}</h2>
-      <ul class="legend">
-        <li><i class="sw" style:background="var(--chart-invested)"></i>{t('pace.put_in')}</li>
-        <li><i class="sw" style:background="var(--chart-growth)"></i>{t('pace.growth')}</li>
-        <li><i class="sw ahead"></i>{t('pace.projected')}</li>
-      </ul>
-    </header>
-    <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <div class="plot" bind:clientWidth={width} onpointermove={onmove} onpointerleave={() => (hover = null)}>
-      {#if hover != null}<div class="band" style:left="{LEFT + hover * step}px" style:width="{step}px"></div>{/if}
-      <Chart {plot} height={340} label={t('pace.projection')} />
-      {#if hover != null && cols[hover]}
-        {@const c = cols[hover]}
-        {@const y = ret(c)}
-        <div class="tip" style:left="{LEFT + (hover + 0.5) * step}px" class:flip={hover >= cols.length / 2}>
-          <p class="tip-head">{c.label}{c.projected ? ` · ${t('pace.projected').toLowerCase()}` : ''}{born != null ? ` · ${t('pace.age', { age: Number(c.label) - born })}` : ''}</p>
-          <table>
-            <tbody>
-              <tr><td><i class="sw" style:background="var(--chart-growth)"></i>{t('pace.growth')}</td><td class="r"><Amount cents={c.growth} whole /></td></tr>
-              <tr><td><i class="sw" style:background="var(--chart-invested)"></i>{t('pace.put_in')}</td><td class="r"><Amount cents={c.put_in} whole /></td></tr>
-              <tr class="total"><td>{t('pace.col.investments')}</td><td class="r"><Amount cents={c.investments} whole /></td></tr>
-              {#if y != null}<tr><td>{t('pace.return_row')}</td><td class="r cfp-num">{pct(y)}</td></tr>{/if}
-            </tbody>
-          </table>
+  {#if pace.ahead.length}
+    <div class="cfp-strip">
+      {#each pace.ahead as m (m.amount)}
+        <div>
+          <span class="cfp-label">{t('pace.ahead', { amount: `$${formatAxis(m.amount)}` })}</span>
+          <span class="cfp-num-xl is-pencil">{formatMonthYear(m.date)}</span>
+          <span class="cfp-caption">{t('pace.ahead_in', { time: formatMonths(m.months) })}</span>
         </div>
-      {/if}
+      {/each}
     </div>
-  </section>
+  {/if}
 
   <div class="split">
     <section class="cfp-panel sheet">
-      <header><h2 class="cfp-heading">{t('pace.by_year')}</h2></header>
-      <table class="cfp-sheet">
-        <thead>
-          <tr class="hdr"><th>{t('pace.year')}</th><th class="r">{t('pace.col.invested')}</th><th class="r">{t('pace.growth')}</th><th class="r">{t('pace.return_row')}</th><th class="r">{t('pace.col.end')}</th></tr>
-        </thead>
-        <tbody>
-          {#each recorded as y (y.year)}
-            <tr>
-              <td>{y.year === year ? t('pace.year_so_far', { year }) : y.year}</td>
-              <td class="r"><Amount cents={y.put_in} whole /></td>
-              <td class="r"><Amount cents={y.growth} whole /></td>
-              <td class="r cfp-num" class:is-neg={(y.pct ?? 0) < 0}>{y.pct == null ? '—' : pct(y.pct)}</td>
-              <td class="r"><Amount cents={y.end} whole /></td>
-            </tr>
-          {/each}
-        </tbody>
-      </table>
+      <header>
+        <h2 class="cfp-heading">{t('pace.projection')}</h2>
+        <ul class="legend">
+          <li><i class="sw" style:background="var(--chart-invested)"></i>{t('pace.put_in')}</li>
+          <li><i class="sw" style:background="var(--chart-growth)"></i>{t('pace.growth')}</li>
+          <li><i class="sw ahead"></i>{t('pace.projected')}</li>
+        </ul>
+      </header>
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <div class="plot" bind:clientWidth={width} onpointermove={onmove} onpointerleave={() => (hover = null)}>
+        {#if hover != null}<div class="band" style:left="{LEFT + hover * step}px" style:width="{step}px"></div>{/if}
+        <Chart {plot} height={520} label={t('pace.projection')} />
+        {#if hover != null && cols[hover]}
+          {@const c = cols[hover]}
+          {@const y = ret(c)}
+          <div class="tip" style:left="{LEFT + (hover + 0.5) * step}px" class:flip={hover >= cols.length / 2}>
+            <p class="tip-head">{c.label}{c.projected ? ` · ${t('pace.projected').toLowerCase()}` : ''}{born != null ? ` · ${t('pace.age', { age: Number(c.label) - born })}` : ''}</p>
+            <table>
+              <tbody>
+                <tr><td><i class="sw" style:background="var(--chart-growth)"></i>{t('pace.growth')}</td><td class="r"><Amount cents={c.growth} whole /></td></tr>
+                <tr><td><i class="sw" style:background="var(--chart-invested)"></i>{t('pace.put_in')}</td><td class="r"><Amount cents={c.put_in} whole /></td></tr>
+                <tr class="total"><td>{t('pace.col.investments')}</td><td class="r"><Amount cents={c.investments} whole /></td></tr>
+                {#if y != null}<tr><td>{t('pace.return_row')}</td><td class="r cfp-num">{pct(y)}</td></tr>{/if}
+              </tbody>
+            </table>
+          </div>
+        {/if}
+      </div>
     </section>
 
     <section class="cfp-panel">
@@ -256,7 +219,6 @@
 {/if}
 
 <style>
-  .dash { color: var(--ink-3); }
   .sheet { overflow: hidden; }
   .split { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: var(--space-6); align-items: start; }
   .fields { display: flex; flex-direction: column; gap: var(--space-4); }

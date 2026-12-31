@@ -63,8 +63,9 @@
 
   function plot(): Plot.PlotOptions {
     // Every account at every month end (0 before its first balance), so each band is continuous.
+    // Plot stacks an exact 0 with the assets, so a paid-off debt gets a hair under 0 to stay below the line.
     const rows = points.flatMap((p) =>
-      shown.map((a, order) => ({ date: date(p.to), id: a.id, order, v: valueOf(p, a.id), fill: token(`account-${a.colour}`) })),
+      shown.map((a, order) => ({ date: date(p.to), id: a.id, order, v: valueOf(p, a.id) || (debt(a) ? -0.01 : 0), fill: token(`account-${a.colour}`) })),
     );
     // A year or less labels every month end with its month; up to three years,
     // every third (January by its year); longer ranges label years.

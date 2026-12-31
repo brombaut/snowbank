@@ -20,7 +20,7 @@ All figures in the mocks are synthetic.
 - **Use CRA's words** for registered-account terms: *contribution room*, *deduction limit*, *unused contributions*, *direct transfer*, *Notice of Assessment (NOA)*. Spell an acronym out the first time on a screen.
 - **Always give a date.** "As of 1 Dec 2026", "Room on 1 Jan 2027". A figure without a date is not trustworthy.
 - **Cite defaults.** An assumption shows its source as a numbered footnote (`.cfp-ref`): "Projection Assumption Guidelines (FP Canada · IQPF), 2026".
-- **Sentence case** for titles and buttons. Column headers and field labels are UPPERCASE `label` style.
+- **Sentence case** for titles and buttons; sidebar labels start every word with a capital (Net Worth, Check-In). Column headers and field labels are UPPERCASE `label` style.
 - No exclamation marks, no emoji, no "Great job!".
 
 ## Numbers
@@ -72,7 +72,7 @@ Draw marks inline as SVG at 12–16px; never pair an icon with every nav item.
 
 ## Layout
 
-App shell: a 208px `ice-deep` sidebar headed by the logo lockup (lighter layers, white ground line), then plain text sections in light text (no numbers or icons; the active one on a lighter fill, no side bar): grouped by topic with a hairline between groups and no group names: what you have (Net worth, Milestones, Investing pace, Contribution room, Check-in), what comes in and goes out (Cash flow, with Pay as a view of it, and Expenses), setup (Accounts, Import & export). Then a main column. Each screen opens with a page head: an uppercase `label` only when it adds something (a step, a source), a serif `display` title, then status labels for its facts (`.cfp-meta`: uppercase label, mono value, e.g. AS OF 30 Nov 2026), and at most one primary button on the right. A screen with several views lists them as text links under the page head, the current one underlined in `ice`; the first is the overview. No explanatory sentences under a title or in a panel head: if a heading needs a sentence to make sense, fix the heading. Headings are plain nouns ("Monthly change", "Projection"), never phrases or questions ("Where each month's change came from", "At your current pace"). Nothing that duplicates the sidebar (no "New check-in" button on a screen the sidebar already reaches). No keyboard shortcuts and no shortcut hints; Enter and Tab only do what they do in any form or spreadsheet. Under it, a summary strip (cells sharing hairlines), then panels.
+App shell: a 208px `ice-deep` sidebar headed by the logo lockup (lighter layers, white ground line), then plain text sections in light text (no numbers or icons; the active one on a lighter fill, no side bar): grouped by topic with a hairline between groups and no group names: what you have (Net worth, Investments, Projection, Contribution room, Check-in), what comes in and goes out (Cash flow, with Pay as a view of it, and Expenses), setup (Accounts, Import & export). Then a main column. Each screen opens with a page head: an uppercase `label` only when it adds something (a step, a source), a serif `display` title, then status labels for its facts (`.cfp-meta`: uppercase label, mono value, e.g. AS OF 30 Nov 2026), and at most one primary button on the right. A screen with several views lists them as text links under the page head, the current one underlined in `ice`; the first is the overview. No explanatory sentences under a title or in a panel head: if a heading needs a sentence to make sense, fix the heading. Headings are plain nouns ("Monthly change", "Projection"), never phrases or questions ("Where each month's change came from", "At your current pace"). Nothing that duplicates the sidebar (no "New check-in" button on a screen the sidebar already reaches). No keyboard shortcuts and no shortcut hints; Enter and Tab only do what they do in any form or spreadsheet. Under it, a summary strip (cells sharing hairlines), then panels.
 
 ## Screens in this system (Alpha)
 
@@ -82,7 +82,7 @@ App shell: a 208px `ice-deep` sidebar headed by the logo lockup (lighter layers,
 | NetWorth | Total, assets vs. liabilities, change since check-in, contributions vs. growth, per-account sheet |
 | CheckIn | Balance check-in with money in / out and direct transfers; withdraw-and-redeposit flag |
 | ContributionRoom | TFSA, RRSP (shared with group RRSP), FHSA room; current vs. projected |
-| SavingsPace | Savings from balances, 12-month average, "at your current pace" in today's dollars, sourced assumptions |
+| SavingsPace | Now the Projection page: the next milestones and investments by year in today's dollars, sourced assumptions |
 | Sheet, Figures, Controls | The primitives the screens are built from |
 
 The mocks are in [`screens/`](screens/README.md), one folder per card.

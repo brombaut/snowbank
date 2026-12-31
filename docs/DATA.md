@@ -44,7 +44,7 @@ with a comment on every table and column. Its format version is SQLite's
 | `room_starts` | Contribution room starting point for a pool: room on 1 January of a year |
 | `earned_income` | Earned income by calendar year, for new RRSP room the next January |
 | `loan_details` | A loan's rate, payment, frequency and compounding |
-| `pace_assumptions` | Investing pace assumptions the user edited, including how many years the projection runs (one row; empty means the default) |
+| `pace_assumptions` | Projection assumptions the user edited, including how many years the projection runs (one row; empty means the default) |
 | `categories` | Expense category: its group, name, whether it is fixed or variable, and the import it came from, if any. A new database starts with a default set |
 | `expenses` | Expense: date, amount, category, and optionally a note, the account it was paid from, the import it came from, and the bill it was recorded for; `confirmed = 0` for one a bill filled in, until the user confirms or edits it; `one_off = 1` for a cost outside a normal month, left out of averages and comparisons; `label` is the bank's description, for one from a bank file |
 | `bills` | Recurring bill: category, note, account, the amount last confirmed, how many months apart, and the next date to record |
@@ -85,7 +85,7 @@ there and point `SNOWBANK_DATA` at it.
 - **Everything, as JSON:** on the Import & export screen, or
   `GET /api/export`. Profile, accounts, check-ins with their balances and
   money moved, imports, room starting points, loan details,
-  investing pace assumptions, expense categories, expenses, recurring bills and pay.
+  projection assumptions, expense categories, expenses, recurring bills and pay.
 - **Balances and money moved, as CSV:** on the Import & export screen, or
   `GET /api/export/records.csv`. One row per balance or amount moved, in
   the long import layout ([`IMPORT.md`](IMPORT.md)), so it imports back as is.

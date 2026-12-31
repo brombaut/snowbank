@@ -449,6 +449,15 @@ async fn savings_pace() {
     let proj = p["projection"].as_array().unwrap();
     assert_eq!((proj[0]["date"].as_str(), proj[0]["investments"].as_i64(), proj[0]["put_in"].as_i64()), (Some("2026-06-30"), Some(11_000_00), Some(10_900_00)));
     assert_eq!((&proj[1]["date"], &proj[1]["put_in"]), (&json!("2027-06-30"), &json!(16_300_00)));
+    // Next milestones, $25,000 apart under $100,000: 11,000 x 1.05^(m/12) plus
+    // the 450.00s passes 25,000 in month 27 (25,092.23; 24,542.24 in month 26).
+    // They don't stop at the projection's one year.
+    let ahead = p["ahead"].as_array().unwrap();
+    assert_eq!(ahead.iter().map(|m| m["amount"].as_i64().unwrap()).collect::<Vec<_>>(), [25_000_00, 50_000_00, 75_000_00]);
+    assert_eq!(ahead[0], json!({"amount": 25_000_00, "date": "2028-09-30", "months": 27}));
+    // Nothing put in and no growth: never reached.
+    let (_, flat) = call(&app, "GET", "/api/pace?as_of=2026-06-30&return_pct=0&fees_pct=0&inflation_pct=0&monthly_savings=0", None).await;
+    assert_eq!(flat["ahead"], json!([]));
     assert_eq!(p["past"], json!([]), "no year end since the first check-in");
     // Returns, investments only: Feb 50.00 growth / (10,000.00 + 500.00 / 2) =
     // 0.488%; Mar 50.00 / (10,550.00 + 400.00 / 2) = 0.465%; Apr to Jun 0.

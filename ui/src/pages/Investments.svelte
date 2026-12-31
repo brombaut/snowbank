@@ -1,11 +1,13 @@
-<!-- How long each round amount invested took: investments over time, stacked
-     by account, a dot where each amount was reached and the time between them
+<!-- Investments so far. This year's and last year's contributions and growth,
+     then how long each round amount invested took: investments over time, stacked
+     by account, a dot where each amount was reached and at the value now, and the time between them
      underneath on the same scale; beside it, the accounts that count and those
      that don't. Then a card for each, with what every account held when it was
-     reached. Recorded figures only, no projections. -->
+     reached; last, every year. Recorded figures only: what's ahead is on
+     Projection. -->
 <script lang="ts">
   import * as Plot from '@observablehq/plot';
-  import { getMilestones, type Milestones, type Stretch } from '../api';
+  import { getMilestones, getPace, type Milestones, type Pace, type Stretch } from '../api';
   import { data, run } from '../data.svelte';
   import { formatAxis, formatDate, formatHeadline, formatMonthYear, formatWhole, t } from '../i18n';
   import Amount from '../lib/Amount.svelte';
@@ -15,11 +17,30 @@
 
   let loaded = $state(false);
   let m = $state.raw<Milestones | null>(null);
+  let pace = $state.raw<Pace | null>(null);
   run(async () => {
-    m = await getMilestones();
+    [m, pace] = await Promise.all([getMilestones(), getPace()]);
     loaded = true;
     return false;
   });
+
+  const year = new Date().getFullYear();
+  const yearReturn = $derived(pace?.returns.years.find((r) => r.year === year));
+  /** One row per recorded year, newest first: what it added, and where it ended.
+   *  The first year's start isn't known, so it has only its end. */
+  const recorded = $derived.by(() => {
+    const ends = [...(pace?.past ?? []), ...(pace?.projection.slice(0, 1) ?? [])];
+    return ends.map((p, i) => {
+      const [y, before] = [Number(p.date.slice(0, 4)), ends[i - 1]];
+      const put_in = before ? p.put_in - before.put_in : null;
+      const pct = pace?.returns.years.find((r) => r.year === y)?.pct;
+      return { year: y, put_in, growth: before ? p.investments - before.investments - put_in! : null, pct: pct == null ? null : Number(pct), end: p.investments };
+    }).toReversed();
+  });
+  const [thisYear, lastYear] = $derived([recorded.find((r) => r.year === year), recorded.find((r) => r.year === year - 1)]);
+  const employer = $derived((pace?.months ?? []).filter((m) => m.to.startsWith(String(year))).reduce((a, m) => a + (m.employer ?? 0), 0));
+  /** "+7.8%" */
+  const pct = (v: number) => `${v < 0 ? '−' : '+'}${Math.abs(v).toFixed(1)}%`;
 
   const [LEFT, RIGHT] = [80, 20]; // px, the chart's margins, shared with the time row
   const short = (cents: number) => `$${formatAxis(cents)}`;
@@ -68,27 +89,33 @@
     const bands = m!.points.flatMap((p) => counting.map((id, order) => ({ x: new Date(p.date), y: valueOf(p, id), id, order, fill: token(`account-${account(id)?.colour}`) })));
     // Several can be reached in one month: the dot is the highest.
     const dots = m!.reached.map((r) => ({ x: new Date(r.stretch.to), y: r.stretch.end, amount: r.amount })).filter((d, i, all) => +d.x !== +(all[i + 1]?.x ?? 0));
-    const levels = m!.reached.map((r) => r.amount);
+    // The current value, marked like a milestone unless one was reached on that date.
+    const top = dots.at(-1);
+    const now = [{ x: new Date(m!.since.to), y: m!.since.end, amount: m!.since.end }].filter((d) => +d.x !== +(top?.x ?? 0));
+    // Its label goes a line higher when the last milestone's is right beside it.
+    const close = !!top && now.some((d) => +d.x - +top.x < 0.12 * (end - first) && Math.abs(d.y - top.y) < 0.08 * Math.max(...points.map((p) => p.y)));
+    const marked = [...dots, ...now];
+    const levels = [...m!.reached.map((r) => r.amount), ...now.map((d) => d.y)];
     const [ink, ink2, sheet, strong] = ['ink', 'ink-2', 'sheet', 'rule-strong'].map(token);
     return {
       ...base(),
       marginLeft: LEFT,
       marginRight: RIGHT,
-      marginTop: 24,
+      marginTop: close ? 44 : 24,
       marginBottom: 28,
       x: { type: 'utc', domain: [new Date(first), new Date(end)], label: null, ticks: 'year', tickFormat: '%Y', tickSize: 4 },
       y: { ...grid(4), label: null, zero: true, nice: true, tickFormat: (v: number) => formatAxis(v) },
       marks: [
         Plot.ruleY(levels, { stroke: strong, strokeWidth: 1 }),
         Plot.areaY(bands, { x: 'x', y: 'y', z: 'id', order: 'order', fill: 'fill', stroke: sheet, strokeWidth: 1 }),
-        Plot.ruleX(dots, { x: 'x', y1: 0, y2: 'y', stroke: ink2, strokeWidth: 1, strokeDasharray: '4 3' }),
+        Plot.ruleX(marked, { x: 'x', y1: 0, y2: 'y', stroke: ink2, strokeWidth: 1, strokeDasharray: '4 3' }),
         Plot.lineY(points, { x: 'x', y: 'y', stroke: ink, strokeWidth: 2 }),
         Plot.ruleY([0], { stroke: ink, strokeWidth: 2 }),
-        Plot.dot(dots, { x: 'x', y: 'y', r: 6, fill: sheet, stroke: ink, strokeWidth: 2 }),
-        Plot.text(dots, {
-          x: 'x', y: 'y', dx: -12, dy: -10, textAnchor: 'end', text: (d) => short(d.amount),
+        Plot.dot(marked, { x: 'x', y: 'y', r: 6, fill: sheet, stroke: ink, strokeWidth: 2 }),
+        ...[{ d: dots, dy: -10 }, { d: now, dy: close ? -30 : -10 }].map(({ d, dy }) => Plot.text(d, {
+          x: 'x', y: 'y', dx: -12, dy, textAnchor: 'end', text: (d) => short(d.amount),
           fill: ink, fontFamily: token('font-mono'), fontSize: 15, fontWeight: 600, stroke: sheet, strokeWidth: 4,
-        }),
+        })),
       ],
     };
   }
@@ -127,11 +154,27 @@
 <header class="cfp-pagehead">
   <div>
     <h1 class="cfp-display">{t('milestones.title')}</h1>
-    <dl class="cfp-meta"><div><dt>{t('milestones.counts')}</dt><dd>{t('milestones.investments_only')}</dd></div></dl>
   </div>
 </header>
 
-{#if m}
+{#if m && pace}
+  <div class="cfp-strip">
+    {#snippet tile(label: string, cents: number | null | undefined, caption: string, large = false)}
+      <div>
+        <span class="cfp-label">{label}</span>
+        {#if cents != null}
+          <span class={large ? 'cfp-num-xl' : 'cfp-num-lg'} class:is-neg={cents < 0}>{cents < 0 ? `(${formatHeadline(cents)})` : formatHeadline(cents)}</span>
+          {#if caption}<span class="cfp-caption">{caption}</span>{/if}
+        {:else}
+          <span class="cfp-num-lg dash">—</span>
+        {/if}
+      </div>
+    {/snippet}
+    {@render tile(t('pace.invested_so_far', { year }), thisYear?.put_in, employer ? t('pace.incl_employer', { amount: formatHeadline(employer) }) : '', true)}
+    {@render tile(t('pace.invested_in', { year: year - 1 }), lastYear?.put_in, '')}
+    {@render tile(t('pace.average', { n: pace.average_months }), pace.average, pace.average_employer ? t('pace.incl_employer', { amount: formatHeadline(pace.average_employer) }) : '')}
+    {@render tile(t('pace.growth_so_far', { year }), thisYear?.growth, yearReturn ? t('pace.return_caption', { pct: pct(Number(yearReturn.pct)) }) : '')}
+  </div>
   {#if m.points.length > 1}
     <section class="cfp-panel chart">
       <header><h2 class="cfp-heading">{t('milestones.chart')}</h2><span class="cfp-caption">{t('milestones.now', { amount: formatHeadline(m.since.end), date: formatDate(m.since.to) })}</span></header>
@@ -172,12 +215,32 @@
     {/each}
     {#if since}{@render card(sinceTitle, t('milestones.now', { amount: formatHeadline(since.end), date: formatDate(since.to) }), time(since.months), since)}{/if}
   </div>
+  <section class="cfp-panel years">
+    <header><h2 class="cfp-heading">{t('pace.by_year')}</h2></header>
+    <table class="cfp-sheet">
+      <thead>
+        <tr class="hdr"><th>{t('pace.year')}</th><th class="r">{t('pace.col.invested')}</th><th class="r">{t('pace.growth')}</th><th class="r">{t('pace.return_row')}</th><th class="r">{t('pace.col.end')}</th></tr>
+      </thead>
+      <tbody>
+        {#each recorded as y (y.year)}
+          <tr>
+            <td>{y.year === year ? t('pace.year_so_far', { year }) : y.year}</td>
+            <td class="r"><Amount cents={y.put_in} whole /></td>
+            <td class="r"><Amount cents={y.growth} whole /></td>
+            <td class="r cfp-num" class:is-neg={(y.pct ?? 0) < 0}>{y.pct == null ? '—' : pct(y.pct)}</td>
+            <td class="r"><Amount cents={y.end} whole /></td>
+          </tr>
+        {/each}
+      </tbody>
+    </table>
+  </section>
 {:else if loaded}
   <p class="cfp-caption">{t('milestones.empty')}</p>
 {/if}
 
 <style>
-  .chart, .cards .cfp-panel { overflow: hidden; }
+  .dash { color: var(--ink-3); }
+  .chart, .years, .cards .cfp-panel { overflow: hidden; }
   .side { display: grid; grid-template-columns: minmax(0, 1fr) minmax(340px, 34%); }
   .left { border-right: 1px solid var(--rule); }
   .tight { align-self: start; }
