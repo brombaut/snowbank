@@ -77,6 +77,13 @@
   /** How far along the chart a date is, 0 to 1. */
   const along = (iso: string) => (day(iso) - first) / Math.max(1, end - first);
 
+  let track = $state(0); // px, the time row's width
+  /** The longest form of a stretch's time that fits its part of the row, or none; its card has it in full. */
+  const fitting = (x: { s: Stretch; label: string }) => {
+    const room = (along(x.s.to) - along(x.s.from)) * track - 4;
+    return [x.label, t('milestones.months_short', { n: x.s.months })].find((s) => s.length * 7.8 <= room) ?? ''; // 7.8px: a character at the row's 13px mono
+  };
+
   /** Growth's part of a stretch, 0 to 1; a loss or a net withdrawal shows none of its colour. */
   const growthPart = (s: Stretch) => {
     const [p, g] = [Math.max(0, s.put_in), Math.max(0, s.growth)];
@@ -183,9 +190,9 @@
       <Chart {plot} height={360} label={t('milestones.chart')} />
       <div class="times" style:padding-left="{LEFT}px" style:padding-right="{RIGHT}px">
         <span class="cfp-label">{t('milestones.time')}</span>
-        <div class="track">
+        <div class="track" bind:clientWidth={track}>
           {#each stretches.filter((x) => x.s.months > 0) as x (x.key)}
-            <span class:now={x.key === 0} style:left="{along(x.s.from) * 100}%" style:width="{(along(x.s.to) - along(x.s.from)) * 100}%">{x.label}</span>
+            <span class:now={x.key === 0} style:left="{along(x.s.from) * 100}%" style:width="{(along(x.s.to) - along(x.s.from)) * 100}%" title={x.label}>{fitting(x)}</span>
           {/each}
         </div>
       </div>
@@ -255,7 +262,7 @@
   .times { position: relative; border-top: 1px solid var(--rule); }
   .times .cfp-label { position: absolute; left: var(--space-3); top: 6px; width: 70px; }
   .track { position: relative; height: 44px; }
-  .track span { position: absolute; top: 0; bottom: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; border-right: 1px solid var(--rule-strong); font: 600 13px/18px var(--font-mono); text-align: center; }
+  .track span { position: absolute; top: 0; bottom: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; white-space: nowrap; border-right: 1px solid var(--rule-strong); font: 600 13px/18px var(--font-mono); text-align: center; }
   .track span:first-child { border-left: 1px solid var(--rule-strong); }
   .track .now { color: var(--ink-2); font-weight: 500; border-right: 0; }
   .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: var(--space-6); align-items: start; }

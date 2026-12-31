@@ -129,6 +129,7 @@ const en = {
   'milestones.chart': 'Investments over time',
   'milestones.time': 'Time taken',
   'milestones.months': '{n} months',
+  'milestones.months_short': '{n} mo',
   'milestones.month': '1 month',
   'milestones.short': '< 1 month',
   'milestones.so_far': '{time} so far',
