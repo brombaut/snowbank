@@ -29,6 +29,10 @@ add '{"name": "Visa", "kind": "credit_card"}'
 
 curl -sf -X POST "$url/api/imports?layout=wide&name=demo-history.csv" \
   -H 'content-type: text/csv' --data-binary @"$demo/history.csv" >/dev/null
+for file in expenses pay; do
+  curl -sf -X POST "$url/api/imports?layout=$file&name=demo-$file.csv" \
+    -H 'content-type: text/csv' --data-binary @"$demo/$file.csv" >/dev/null
+done
 json() { curl -sf -X "$1" "$url$2" -H 'content-type: application/json' -d "$3" >/dev/null; }
 json PUT /api/profile '{"province": "QC", "birth_year": 1990, "first_fhsa_year": 2025, "earned_income": [{"year": 2026, "cents": 8500000}]}'
 json POST /api/room-starts '{"pool": "tfsa", "year": 2026, "room": 2000000}'

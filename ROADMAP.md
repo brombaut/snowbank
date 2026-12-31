@@ -69,6 +69,7 @@ move items between the other lists as plans change.
 | 31 Dec 2026 | Bills list above the suggested ones; Contribution room shows contributions by month above room by year |
 | 31 Dec 2026 | Milestones and Investing pace rearranged into looking back and looking ahead. Investments (was Milestones): contributions, average and market growth at the top, the milestones, then every year. Projection (was Investing pace): the months the next three milestones are reached, in today's dollars, over the chart, with the assumptions beside it |
 | 31 Dec 2026 | Walkthrough finished. Getting ready to open the repository: other websites in the same browser can't reach the app, MIT license |
+| 31 Dec 2026 | README for people finding the repository: what Snowbank does, screenshots, install, the demo and the roadmap. The demo now has expenses and pay |
 
 **Now**: Alpha in real use. Real net worth data goes in, and feedback is
 fixed as it comes.
