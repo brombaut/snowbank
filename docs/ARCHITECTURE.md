@@ -230,6 +230,14 @@ from `docs/design/tokens.json`. Screens follow the mocks in
 tokens (`ui/src/lib/chartStyle.ts`): minimal marks, hairline grid, mono
 axis labels.
 
+## Other websites
+
+There is no login, so the server refuses requests that a website open in
+the same browser could make: the address asked for must be this computer
+(`127.0.0.1`, `localhost` or `[::1]`), and a request sent by a page must
+come from Snowbank's own page. Scripts and agents on the computer are not
+affected. Network access (below) will need its own addresses allowed.
+
 ## Not in Alpha
 
 Authentication, local-network and Tailscale access, MCP, CLI, desktop

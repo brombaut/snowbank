@@ -11,7 +11,8 @@ pub mod settings;
 
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, Query, State};
-use axum::http::{StatusCode, Uri, header};
+use axum::http::{HeaderMap, StatusCode, Uri, header};
+use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, delete, get, patch};
 use axum::{Json, Router};
@@ -79,7 +80,23 @@ pub fn app(store: Store) -> Router {
         .route("/api/openapi.json", get(|| async { Json(ApiDoc::openapi()) }))
         .route("/api/{*rest}", any(api_not_found))
         .fallback(get(ui))
+        .layer(middleware::from_fn(own_page_only))
         .with_state(Arc::new(Mutex::new(store)))
+}
+
+/// Refuses requests that other websites make through the user's browser.
+/// There is no login, so this is what keeps them out: the address asked for
+/// must be this computer (a site can point its own name at 127.0.0.1), and a
+/// request sent by a page must come from Snowbank's own. Scripts send no Origin.
+async fn own_page_only(headers: HeaderMap, req: axum::extract::Request, next: Next) -> Response {
+    let host = headers.get(header::HOST).map(|h| h.to_str().unwrap_or_default());
+    let name = host.map(|h| h.rsplit_once(':').filter(|(_, port)| port.bytes().all(|b| b.is_ascii_digit())).map_or(h, |(name, _)| name));
+    let local = name.is_none_or(|n| ["127.0.0.1", "localhost", "[::1]"].contains(&n));
+    let own = headers.get(header::ORIGIN).is_none_or(|o| host.is_some_and(|h| o.as_bytes() == format!("http://{h}").as_bytes()));
+    if local && own {
+        return next.run(req).await;
+    }
+    (StatusCode::FORBIDDEN, Json(ErrorBody { error: "Snowbank only answers its own page on this computer.".into() })).into_response()
 }
 
 #[derive(OpenApi)]

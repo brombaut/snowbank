@@ -4,7 +4,8 @@
     "title": "Snowbank API",
     "description": "Local API of a Snowbank server. Amounts are integer cents; dates are YYYY-MM-DD.",
     "license": {
-      "name": ""
+      "name": "MIT",
+      "identifier": "MIT"
     },
     "version": "0.1.0"
   },

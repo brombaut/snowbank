@@ -1,6 +1,7 @@
 {
   "name": "snowbank-ui",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "types": "openapi-typescript ../docs/openapi.json -o src/schema.d.ts",

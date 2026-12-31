@@ -74,6 +74,9 @@ Use [Beads](https://github.com/gastownhall/beads) (`bd`, issue prefix
 `cfp`) for task breakdown, dependencies, progress, and handoffs. Usage is
 in the managed block at the end of this file.
 
+Beads syncs to its own private repository (`sync.remote` in
+`.beads/config.yaml`), never to this one, which is public or about to be.
+
 Link a Beads task to its GitHub issue when one exists. Don't mirror every
 task — Beads holds the working detail, GitHub holds the human-facing
 summary.

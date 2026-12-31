@@ -24,6 +24,7 @@ export default defineConfig({
   plugins: [svelte(), tokens()],
   server: {
     fs: { allow: ['..'] },
-    proxy: { '/api': 'http://127.0.0.1:4310' },
+    // The server only answers its own page, so requests say they come from it.
+    proxy: { '/api': { target: 'http://127.0.0.1:4310', changeOrigin: true, headers: { origin: 'http://127.0.0.1:4310' } } },
   },
 });
